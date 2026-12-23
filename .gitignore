@@ -1,0 +1,26 @@
+# Dependencies and generated game builds
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vite/
+*.tsbuildinfo
+*.local
+
+# Environment and workstation files
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Captures and delivery bundles are not source
+/screenshots/
+/captures/
+/qa/
+*.zip
+/Battle-of-Student-Fusion.html
+/School-Battle.html
