@@ -5,6 +5,7 @@ import { Kit } from './classroom';
 import type { Unit } from './fight';
 import { FIGHTERS } from './fighters';
 import { INK_BLUE, INK_PINK, INK_RED, INK_WHITE, INK_YELLOW, type RGB } from './fx';
+import { Flurry, RIG, applyRig, type Rig } from './cine';
 import { G, GLSL_COMMON } from './glsl';
 import { envMaterial } from './materials';
 import { COMPASS, makeAfro, makeFlask, makePhone } from './props';
@@ -14,6 +15,15 @@ import { TAU, clamp, ease, lerp, rng, sstep } from './util';
 import type { World } from './world';
 
 const seg = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
+
+const STYLE: Record<FighterId, Rig[]> = {
+  shino: [RIG.cold, RIG.hero, RIG.side, RIG.noon],
+  fumi: [RIG.side, RIG.menace, RIG.cold, RIG.hero],
+  shibu: [RIG.hero, RIG.side, RIG.noon, RIG.hero],
+  rin: [RIG.cold, RIG.menace, RIG.noon, RIG.side],
+  rei: [RIG.menace, RIG.side, RIG.hero, RIG.menace],
+  sensei: [RIG.cold, RIG.menace, RIG.side, RIG.hero],
+};
 
 /** Tuyệt kỹ hai người: A ra đòn, D chịu đòn. Bất kỳ cặp nhân vật nào cũng diễn được. */
 abstract class Ult extends Show {
@@ -33,6 +43,12 @@ abstract class Ult extends Show {
     this.A.a.root.visible = !u || u === this.A;
     this.D.a.root.visible = !u || u === this.D;
     this.w.teacher.root.visible = !u && this.w.teacherOn;
+  }
+  /** Every cut gets its own light set-up (Storm keeps no arena lighting inside a technique). */
+  protected onFrame(i: number) {
+    const style = STYLE[this.A.def.id];
+    applyRig(this.A.c, { ...style[i % style.length], dark: undefined }, this.w.dir.cam);
+    applyRig(this.D.c, { ...style[(i + 2) % style.length], dark: undefined }, this.w.dir.cam);
   }
   protected cut(name: boolean) {
     const { w, A } = this;
@@ -105,7 +121,7 @@ class GeoUlt extends Ult {
       fx.smoke(O, 20, { ring: true, spread: 5.4, size: 0.42, up: 0.9 });
       fx.cubesBurst(O, 34, 6.5);
       fx.cubesBurst(V(0.6, 3.9, O.z), 16, 2.6, [[0.9, 0.88, 0.84]]);
-      fx.text('ドスッ', { at: V(1.35, 1.35, 0.1), size: 0.52, tilt: 0.16, yaw: -0.25, grow: -0.25, life: 0.62 });
+      fx.text('THUD!', { at: V(1.35, 1.35, 0.1), size: 0.52, tilt: 0.16, yaw: -0.25, grow: -0.25, life: 0.62 });
       room.fur.blast(O, 4.6, 4.4, rng);
     });
     this.at(1.78, () => { w.onBanner(null); snd.spin(1.7); });
@@ -145,13 +161,18 @@ class GeoUlt extends Ult {
       fx.exams(V(0, 1, O.z), 24, 5);
       fx.streaks(V(foe.pos.x, 1.1, foe.pos.z), 34, 12);
       fx.crack(O, 2.6, 6);
-      fx.text('ドゴォン', { at: V(0.95, 2.1, 1.15), size: 0.66, a: INK_RED[0], b: INK_RED[1], tilt: 0.13, yaw: 0.3, grow: 0.35, life: 1.05 });
+      fx.text('KRAKOOOM!', { at: V(0.95, 2.1, 1.15), size: 0.66, a: INK_RED[0], b: INK_RED[1], tilt: 0.13, yaw: 0.3, grow: 0.35, life: 1.05 });
       room.fur.blast(O, 8, 6, rng);
       compass.visible = false;
     });
     this.at(6.05, () => { hero.place(H.x, H.z, -0.85); hero.play('shoulder', { fade: 0 }); hero.setFace('smug', true); });
     this.at(6.28, () => { foe.play('down', { fade: 0 }); foe.place(1.35, -0.4, 1.1); fx.smoke(V(1.35, 0, -0.4), 10, { spread: 2.2, size: 0.3 }); snd.ruler(0.5); });
     this.at(6.5, () => { w.onBanner({ kind: 'qed' }); snd.stamp(); w.dir.shake(0.13); w.hitstop(3); });
+    this.at(0.01, () => w.domains.set('geometry', V(0, 0, 0)));
+    this.at(0.8, () => w.domains.set(null));
+    this.at(4.95, () => { w.setProofStage(false); w.domains.set('geometry', O); });
+    this.at(6.05, () => w.domains.set(null));
+    this.insert(4.93, () => new Flurry(w, A, D));
     this.begin();
   }
   protected tick(t: number, dt: number) {
@@ -216,7 +237,7 @@ function makeRibbons() {
   g.strokeRect(24, 8, 80, 1002);
   g.fillStyle = '#19141d';
   g.font = '62px "Yusei Magic"';
-  [...'吾輩は猫である名前はまだ無い'].slice(0, 13).forEach((s, i) => g.fillText(s, 33, 68 + i * 77));
+  [...'IAMACATNONAME'].slice(0, 13).forEach((s, i) => g.fillText(s, 33, 68 + i * 77));
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.NoColorSpace;
   const group = new THREE.Group();
@@ -285,11 +306,11 @@ class LitUlt extends Ult {
     this.at(2.5, () => { foe.play('nod', { fade: 0 }); foe.setFace('sleep', true); bubble.mesh.visible = true; bubble.alpha.value = 1; bubble.wobble.value = 0.012; snd.snore(); });
     this.at(2.72, () => snd.inflate(1.2));
     this.at(3.2, () => { snd.inflate(1.05); snd.snore(); });
-    this.at(3.66, () => { snd.inflate(0.85); fx.text('ぷくーっ', { at: V(-0.02, 1.8, 0.3), size: 0.13, a: INK_BLUE[0], b: INK_BLUE[1], tilt: 0.14, yaw: -0.1, calm: true, life: 0.5 }); });
+    this.at(3.66, () => { snd.inflate(0.85); fx.text('PUFF...', { at: V(-0.02, 1.8, 0.3), size: 0.13, a: INK_BLUE[0], b: INK_BLUE[1], tilt: 0.14, yaw: -0.1, calm: true, life: 0.5 }); });
     [2.75, 3.1, 3.45].forEach((t, i) => this.at(t, () => fx.text('Z', { at: foe.head(V()).add(V(0.05 + i * 0.13, 0.16 + i * 0.13, 0.05)), size: 0.13 + i * 0.05, a: INK_WHITE[0], b: INK_WHITE[1], tilt: 0.2, yaw: 0, calm: true, life: 0.95, rise: 0.24 })));
     this.at(4.15, () => { foe.play('float', { fade: 0 }); hero.place(-5.4, -1.8, Math.PI / 2); hero.play('read', { fade: 0 }); snd.setMood('silent'); snd.inflate(0.5); });
     this.at(4.62, () => { snd.inflate(0.42); snd.chair(); });
-    this.at(4.8, () => fx.text('シーン…', { at: V(0.4, 2.7, -1.4), size: 0.62, a: INK_WHITE[0], b: INK_WHITE[1], tilt: 0, yaw: 0, calm: true, life: 0.62 }));
+    this.at(4.8, () => fx.text('......', { at: V(0.4, 2.7, -1.4), size: 0.62, a: INK_WHITE[0], b: INK_WHITE[1], tilt: 0, yaw: 0, calm: true, life: 0.62 }));
     this.at(5.35, () => { pen.visible = true; snd.clock(); w.onBanner({ kind: 'problem', no: L('Câu 1', 'Question 1'), text: L('Khi viết đoạn này, tác giả đang nghĩ gì? (10 điểm)', 'What was the author thinking when writing this? (10 points)') }); });
     this.at(5.7, () => snd.clock());
     this.at(5.92, () => snd.suck(0.32));
@@ -313,7 +334,7 @@ class LitUlt extends Ult {
       fx.cubesBurst(C, 62, 9, [[0.8, 0.95, 1], [1, 1, 1], [0.66, 0.86, 1]], 0.13);
       fx.exams(C, 60, 7.5);
       fx.streaks(C, 44, 15, [[1, 1, 1], [0.62, 0.88, 1], [0.08, 0.05, 0.1]]);
-      fx.text('パァン', { at: V(-0.7, 2.2, 1.1), size: 1.15, a: INK_PINK[0], b: INK_PINK[1], tilt: 0.16, yaw: 0.28, grow: 0.2, life: 1.0 });
+      fx.text('POP!', { at: V(-0.7, 2.2, 1.1), size: 1.15, a: INK_PINK[0], b: INK_PINK[1], tilt: 0.16, yaw: 0.28, grow: 0.2, life: 1.0 });
       room.fur.squeeze = 0;
       room.fur.snap('arena');
       room.fur.blast(C, 8, 7, rng);
@@ -321,6 +342,9 @@ class LitUlt extends Ult {
     this.at(7.2, () => { snd.heavy(); w.dir.shake(0.3); fx.smoke(V(0.25, 1.1, 7), 8, { spread: 2.6, size: 0.2, tone: 1, life: 0.5 }); fx.cubesBurst(V(0.25, 1.6, 6.9), 14, 3); });
     this.at(7.35, () => { foe.play('wall', { fade: 0 }); foe.place(0.25, 7.05, Math.PI, 0.75); foe.setFace('sleep', true); });
     this.at(7.62, () => { w.onBanner({ kind: 'grade', q: L('Khi viết đoạn này, tác giả đang nghĩ gì?', 'What was the author thinking?'), a: L('Hạn nộp bài.', 'The deadline.'), score: '0' }); snd.stamp(); w.dir.shake(0.08); });
+    this.at(0.01, () => w.domains.set('literature', V(0, 0, 0)));
+    this.at(7.34, () => w.domains.set(null));
+    this.insert(6.23, () => new Flurry(w, A, D));
     this.begin();
   }
   protected tick(t: number) {
@@ -412,7 +436,7 @@ class PeUlt extends Ult {
     this.solo(A);
     w.bg(1, dark(A.def.rgb, 0.2), [1, 0.62, 0.2]);
     this.cut(true);
-    this.at(0.4, () => { snd.whistle(0.5); w.flash(0.7); w.dir.punch(0.12); w.zoom(0.14); fx.text('ピーーッ', { at: hero.head(V()).add(V(0.05, 0.26, -0.35)), size: 0.17, a: INK_YELLOW[0], b: INK_YELLOW[1], yaw: 0, life: 0.5, grow: 0.3 }); });
+    this.at(0.4, () => { snd.whistle(0.5); w.flash(0.7); w.dir.punch(0.12); w.zoom(0.14); fx.text('TWEEEET!', { at: hero.head(V()).add(V(0.05, 0.26, -0.35)), size: 0.17, a: INK_YELLOW[0], b: INK_YELLOW[1], yaw: 0, life: 0.5, grow: 0.3 }); });
     // 2 · Bật nhảy xuyên trần
     this.at(0.95, () => { this.solo(null); w.bg(0); w.onBanner(null); hero.play('spikeW', { fade: 0, restart: true }); hero.setFace('shout', true); ball.visible = true; ball.scale.setScalar(0.5); snd.dash(); fx.smoke(V(0, 0, 1.9), 12, { ring: true, spread: 6.4, size: 0.24, life: 0.6 }); fx.ring(V(0, 0, 1.9), 3, 0.4); fx.crack(V(0, 0, 1.9), 1.4, 3); foe.play('guard', { fade: 0 }); foe.setFace('shock', true); });
     this.at(1.55, () => { snd.crash(); w.dir.shake(0.5); w.lines(0.8); fx.cubesBurst(V(0, 4, 1.5), 46, 6, [[0.9, 0.88, 0.84], [0.8, 0.76, 0.7]], 0.2); fx.smoke(V(0, 3.9, 1.5), 14, { spread: 4, size: 0.5, up: -0.6 }); });
@@ -437,7 +461,7 @@ class PeUlt extends Ult {
       fx.burst(p, 1.6, [1, 0.5, 0.16], 0.26);
       fx.ring(p, 3.4, 0.4, [1, 1, 1], false);
       fx.streaks(p, 40, 16, [[1, 1, 1], [1, 0.6, 0.2], [0.08, 0.05, 0.1]]);
-      fx.text('バチィン', { at: p.clone().add(V(-0.5, 0.9, 0.6)), size: 0.42, a: INK_YELLOW[0], b: INK_YELLOW[1], life: 0.5, grow: 0.3 });
+      fx.text('SNAP!', { at: p.clone().add(V(-0.5, 0.9, 0.6)), size: 0.42, a: INK_YELLOW[0], b: INK_YELLOW[1], life: 0.5, grow: 0.3 });
     });
     this.at(4.5, () => { fx.clear(); hero.root.visible = false; ball.scale.setScalar(4.4); snd.snipe(); w.lines(0.9, [1, 0.9, 0.7], 0.24); });
     this.at(4.85, () => w.lines(0.95, [1, 0.8, 0.5], 0.2));
@@ -452,7 +476,7 @@ class PeUlt extends Ult {
       fx.smoke(V(0, 1, -12), 26, { ring: true, spread: 24, size: 2.8, up: 2, life: 1.6 });
       fx.cubesBurst(V(0, 14, -17), 100, 17, undefined, 0.8);
       fx.ring(V(0, 0.1, -10), 22, 0.7);
-      fx.text('ドゴォォン', { at: V(1, 7.4, 3), size: 3.4, a: INK_RED[0], b: INK_RED[1], tilt: 0.14, yaw: 0.2, grow: 0.3, life: 0.84 });
+      fx.text('KRAKAKOOOM!', { at: V(1, 7.4, 3), size: 3.4, a: INK_RED[0], b: INK_RED[1], tilt: 0.14, yaw: 0.2, grow: 0.3, life: 0.84 });
     });
     // 6 · Giữa mặt
     this.at(6.0, () => {
@@ -468,7 +492,7 @@ class PeUlt extends Ult {
       w.bg(2, [0.98, 0.94, 0.84], [0.96, 0.5, 0.14]);
       w.slow(0.16, 0.7);
       snd.slap();
-      fx.text('むぎゅっ', { at: rel(foe, 0.1, 0.22, 0.1), size: 0.075, a: INK_WHITE[0], b: INK_PINK[1], yaw: 0, life: 0.2 });
+      fx.text('SQUISH!', { at: rel(foe, 0.1, 0.22, 0.1), size: 0.075, a: INK_WHITE[0], b: INK_PINK[1], yaw: 0, life: 0.2 });
     });
     this.at(6.13, () => { w.impact([2, 1], foe.head(V())); snd.punch(1.6); w.dir.shake(0.4); });
     // 7 · Chấm điểm
@@ -492,6 +516,11 @@ class PeUlt extends Ult {
     this.at(7.25, () => { w.onBanner({ kind: 'grade', q: L('Kỹ thuật đỡ bóng', 'Receiving technique'), a: L('Bằng mặt.', 'With the face.'), score: '0' }); snd.stamp(); });
     this.at(7.3, () => snd.bounce());
     this.at(7.62, () => snd.bounce());
+    this.at(0.01, () => w.domains.set('pe', V(0, 0, 0)));
+    this.at(0.95, () => w.domains.set(null));
+    this.at(6.0, () => w.domains.set('pe', V(0, 0, 0)));
+    this.at(6.95, () => w.domains.set(null));
+    this.insert(5.98, () => new Flurry(w, A, D));
     this.begin();
   }
   private ballY(t: number) {
@@ -584,8 +613,8 @@ class ChemUlt extends Ult {
     this.at(1.95, () => w.onBanner({ kind: 'problem', no: L('Bước 2', 'Step 2'), text: L('Bỏ qua bước 1.', 'Skip step 1.') }));
     // 3 · Im lặng
     this.at(2.7, () => { w.onBanner(null); fx.clear(); snd.setMood('silent'); B.visible = true; B.scale.setScalar(1.6); foe.play('stand', { fade: 0 }); foe.setFace('calm', true); snd.glass(0.4); });
-    this.at(3.25, () => { fx.smoke(V(1.05, 0.34, -0.3), 1, { spread: 0.1, size: 0.09, up: 0.7, life: 0.6, tone: 1 }); snd.gulp(); fx.text('ポコッ', { at: V(0.86, 0.62, -0.2), size: 0.13, a: INK_WHITE[0], b: INK_BLUE[1], life: 0.5, yaw: 0, calm: true }); });
-    this.at(3.95, () => { this.solo(D); foe.setFace('shock', true); foe.play('panic', { fade: 0 }); w.bg(1, [1, 1, 1], [0.1, 0.06, 0.12]); snd.suck(0.4); fx.text('えっ', { at: rel(foe, -0.24, 0.12, 0.05), size: 0.09, a: INK_WHITE[0], b: INK_PINK[1], life: 0.38, yaw: 0 }); });
+    this.at(3.25, () => { fx.smoke(V(1.05, 0.34, -0.3), 1, { spread: 0.1, size: 0.09, up: 0.7, life: 0.6, tone: 1 }); snd.gulp(); fx.text('BLOOP!', { at: V(0.86, 0.62, -0.2), size: 0.13, a: INK_WHITE[0], b: INK_BLUE[1], life: 0.5, yaw: 0, calm: true }); });
+    this.at(3.95, () => { this.solo(D); foe.setFace('shock', true); foe.play('panic', { fade: 0 }); w.bg(1, [1, 1, 1], [0.1, 0.06, 0.12]); snd.suck(0.4); fx.text('HUH?', { at: rel(foe, -0.24, 0.12, 0.05), size: 0.09, a: INK_WHITE[0], b: INK_PINK[1], life: 0.38, yaw: 0 }); });
     // 4 · Nhìn từ sân trường
     this.at(4.35, () => {
       w.bg(0);
@@ -607,7 +636,7 @@ class ChemUlt extends Ult {
       fx.smoke(V(0, 1, -9), 22, { ring: true, spread: 26, size: 2.8, up: 1.4, life: 2.6 });
       fx.cubesBurst(V(0, 13, -16), 100, 20, undefined, 0.8);
       fx.ring(V(0, 0.1, -10), 26, 0.9, [1, 0.9, 0.6]);
-      fx.text('チュドーン', { at: V(0, 5.6, 8), size: 3.3, a: INK_YELLOW[0], b: INK_RED[1], tilt: 0.08, yaw: 0, grow: 0.25, life: 1.5 });
+      fx.text('KABOOOOM!', { at: V(0, 5.6, 8), size: 3.3, a: INK_YELLOW[0], b: INK_RED[1], tilt: 0.08, yaw: 0, grow: 0.25, life: 1.5 });
     });
     // 5 · Khói tan
     this.at(6.0, () => {
@@ -633,6 +662,9 @@ class ChemUlt extends Ult {
     this.at(6.95, () => { foe.play('cough', { fade: 0.05, restart: true }); snd.slap(); fx.smoke(foe.head(V()).add(V(0, -0.05, 0.25)), 4, { spread: 0.8, size: 0.12, up: 0.6, life: 0.7 }); });
     this.at(7.35, () => { foe.play('down', { fade: 0.08 }); foe.setFace('sleep', true); snd.thud(0.8); hero.play('cheer', { fade: 0.08, restart: true }); hero.setFace('joy', true); });
     this.at(7.5, () => { w.onBanner({ kind: 'grade', q: L('Kết quả thí nghiệm', 'Experiment result'), a: L('Có phản ứng.', 'It reacted.'), score: '0' }); snd.stamp(); w.dir.shake(0.1); });
+    this.at(0.01, () => w.domains.set('chemistry', V(0, 0, 0)));
+    this.at(4.33, () => w.domains.set(null));
+    this.insert(4.3, () => new Flurry(w, A, D));
     this.begin();
     const end = this.onEnd;
     void end;
@@ -697,10 +729,10 @@ class MomUlt extends Ult {
     snd.phone();
     this.at(0.8, () => w.onBanner({ kind: 'say', who: A.def.name, text: L('Alo, cô ơi. Con cô lại đánh nhau ạ.', 'Hello, ma’am? Your kid is fighting again.') }));
     // 2 · Hồn lìa khỏi xác
-    this.at(1.55, () => { this.solo(D); w.onBanner(null); w.bg(3, [0.1, 0.09, 0.26], [0.34, 0.42, 0.86]); foe.play('stand', { fade: 0 }); foe.setFace('shock', true); arm(D, false); snd.gong(); w.pipe.p.uDesat.value = 0.7; fx.text('ガーン', { at: rel(foe, 0, 0.2, 0.05), size: 0.066, a: INK_WHITE[0], b: INK_BLUE[1], life: 0.75, yaw: 0, grow: 0.3 }); });
+    this.at(1.55, () => { this.solo(D); w.onBanner(null); w.bg(3, [0.1, 0.09, 0.26], [0.34, 0.42, 0.86]); foe.play('stand', { fade: 0 }); foe.setFace('shock', true); arm(D, false); snd.gong(); w.pipe.p.uDesat.value = 0.7; fx.text('GASP!', { at: rel(foe, 0, 0.2, 0.05), size: 0.066, a: INK_WHITE[0], b: INK_BLUE[1], life: 0.75, yaw: 0, grow: 0.3 }); });
     // 3 · Bước chân
     this.at(2.35, () => { this.solo(null); w.bg(0); w.pipe.p.uDesat.value = 0; red(); snd.setMood('silent'); g.visible = true; g.scale.setScalar(2.5); g.rotation.set(0, Math.PI / 2, 0); mom.arm.visible = false; foe.play('panic', { fade: 0 }); });
-    [2.5, 3.0, 3.5].forEach((t, i) => this.at(t, () => { snd.stomp(); w.dir.shake(0.5 + i * 0.16); room.fur.blast(V(0, 0, 0), 0.6, 9, rng); fx.text('ズシン', { at: V(-1.6 + i * 1.5, 2.9 - (i % 2) * 0.5, 0.3), size: 0.44 + i * 0.09, a: INK_RED[0], b: INK_RED[1], life: 0.42 }); fx.smoke(V(-5, 3.9, i - 1), 5, { spread: 1.4, size: 0.2, up: -1.4, life: 0.8 }); }));
+    [2.5, 3.0, 3.5].forEach((t, i) => this.at(t, () => { snd.stomp(); w.dir.shake(0.5 + i * 0.16); room.fur.blast(V(0, 0, 0), 0.6, 9, rng); fx.text('THOOM!', { at: V(-1.6 + i * 1.5, 2.9 - (i % 2) * 0.5, 0.3), size: 0.44 + i * 0.09, a: INK_RED[0], b: INK_RED[1], life: 0.42 }); fx.smoke(V(-5, 3.9, i - 1), 5, { spread: 1.4, size: 0.2, up: -1.4, life: 0.8 }); }));
     // 4 · Đôi mắt
     this.at(3.95, () => { snd.glint(); w.dir.punch(0.16); w.zoom(0.14); w.lines(0.8, [1, 0.3, 0.25], 0.36); for (const z of [-2.27, -0.27]) fx.flare(V(-10.8, 3.5, z), 1, [1, 0.95, 0.7], 0.5); w.onBanner({ kind: 'say', who: L('Mẹ', 'Mum'), text: L('Về nhà rồi biết tay mẹ.', 'Wait until we get home.') }); });
     // 5 · Kaiju
@@ -718,7 +750,7 @@ class MomUlt extends Ult {
       snd.stomp();
       w.dir.shake(0.6);
       fx.smoke(V(0, 1, -13), 20, { ring: true, spread: 14, size: 2, up: 1.6, life: 1.8, col: [1, 0.6, 0.5] });
-      fx.text('ゴゴゴゴ', { at: V(18, 22, -6), size: 3.4, dir: 'v', a: [0.5, 0.1, 0.25], b: [0.16, 0.04, 0.16], life: 1.1, tilt: 0.06, yaw: 0 });
+      fx.text('MENACE!', { at: V(18, 22, -6), size: 3.4, dir: 'v', a: [0.5, 0.1, 0.25], b: [0.16, 0.04, 0.16], life: 1.1, tilt: 0.06, yaw: 0 });
     });
     this.at(5.7, () => snd.suck(0.6));
     // 6 · Nhìn từ dưới lên
@@ -750,12 +782,17 @@ class MomUlt extends Ult {
       fx.cubesBurst(V(0, 0.4, 0), 90, 10, undefined, 0.2);
       fx.cubesBurst(V(0, 4, 0), 30, 4, [[0.9, 0.88, 0.84]], 0.24);
       fx.exams(V(0, 1, 0), 50, 8);
-      fx.text('バチコーン', { at: V(-0.4, 2.9, 1.6), size: 0.86, a: INK_YELLOW[0], b: INK_RED[1], tilt: 0.12, yaw: 0.15, grow: 0.3, life: 0.95 });
+      fx.text('SMAAACK!', { at: V(-0.4, 2.9, 1.6), size: 0.86, a: INK_YELLOW[0], b: INK_RED[1], tilt: 0.12, yaw: 0.15, grow: 0.3, life: 0.95 });
       room.fur.blast(V(0, 0, 0), 8, 8, rng);
     });
     this.at(7.66, () => fx.thin());
     this.at(7.7, () => { w.setMood(room.mood); hero.place(-1.35, 0.7, -Math.PI / 2); hero.play('bow', { fade: 0, restart: true }); hero.setFace('calm', true); w.onBanner({ kind: 'say', who: A.def.name, text: L('Cháu cảm ơn cô ạ.', 'Thank you for your cooperation, ma’am.') }); });
     this.at(8.75, () => { w.onBanner(null); foe.squash(1, 1); foe.play('down', { fade: 0 }); snd.sub(); fx.smoke(V(0, 0, 0), 8, { spread: 1.8, size: 0.24, tone: 1 }); });
+    this.at(0.01, () => w.domains.set('discipline', V(0, 0, 0)));
+    this.at(2.3, () => w.domains.set(null));
+    this.at(5.95, () => w.domains.set('discipline', V(0, 0, 0)));
+    this.at(6.69, () => w.domains.set(null));
+    this.insert(6.66, () => new Flurry(w, A, D));
     this.begin();
   }
   protected tick(t: number) {
@@ -793,7 +830,7 @@ class RollUlt extends Ult {
     const hero = A.c;
     const foe = D.c;
     const me = `${D.def.name}`;
-    const names = ['An', 'Bình', 'Chi', 'Dũng', 'Giang', 'Hà', me, 'Khoa', 'Linh', 'Minh'];
+    const names = ['Alex', 'Ben', 'Cleo', 'Dana', 'Gus', 'Hana', me, 'Kai', 'Lily', 'Max'];
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 1.74), envMaterial({ map: rollTexture(names, this.pick), prop: true, unlit: true, paint: 0 }));
     this.sheet.frustumCulled = false;
     this.sheet.position.set(0, 1.55, -3);
@@ -834,7 +871,7 @@ class RollUlt extends Ult {
     this.at(1.0, () => { hero.u.uDark.value = 0; hero.root.visible = false; w.onBanner(null); w.bg(3, [0.05, 0.1, 0.09], [0.12, 0.26, 0.21]); this.sheet.visible = true; pen.visible = true; pen.scale.setScalar(0.5); snd.setMood('silent'); w.onBanner({ kind: 'say', who: L('Thầy', 'Teacher'), text: L('Hôm nay gọi ai nhỉ…', 'Whom shall I call today…') }); });
     this.at(2.72, () => { snd.stamp(); w.dir.punch(0.12); w.hitstop(4); fx.flare(V(-0.32, this.penY(2.72), -2.9), 0.36, [1, 0.3, 0.25]); });
     // 3 · Trúng số
-    this.at(3.1, () => { this.solo(D); this.sheet.visible = false; pen.visible = false; w.onBanner({ kind: 'say', who: L('Thầy', 'Teacher'), text: L(`Mời em ${me} lên bảng.`, `${me}. To the board.`) }); w.bg(1, [0.03, 0.03, 0.05], [0.95, 0.96, 1]); foe.play('panic', { fade: 0 }); foe.setFace('shock', true); arm(D, false); snd.gong(); fx.text('！？', { at: rel(foe, 0.24, 0.14, 0.05), size: 0.11, a: INK_WHITE[0], b: INK_RED[1], life: 0.7, yaw: 0 }); });
+    this.at(3.1, () => { this.solo(D); this.sheet.visible = false; pen.visible = false; w.onBanner({ kind: 'say', who: L('Thầy', 'Teacher'), text: L(`Mời em ${me} lên bảng.`, `${me}. To the board.`) }); w.bg(1, [0.03, 0.03, 0.05], [0.95, 0.96, 1]); foe.play('panic', { fade: 0 }); foe.setFace('shock', true); arm(D, false); snd.gong(); fx.text('!?', { at: rel(foe, 0.24, 0.14, 0.05), size: 0.11, a: INK_WHITE[0], b: INK_RED[1], life: 0.7, yaw: 0 }); });
     // 4 · Một trăm viên phấn
     this.at(3.95, () => { this.solo(null); w.bg(0); w.onBanner(null); hero.play('cast', { fade: 0, restart: true }); this.chalks.visible = true; foe.yaw = 0; foe.play('stand', { fade: 0 }); w.pipe.p.uDesat.value = 0.25; });
     [4.05, 4.3, 4.55, 4.8].forEach((t) => this.at(t, () => snd.glint()));
@@ -853,7 +890,7 @@ class RollUlt extends Ult {
       if (i === 3) {
         w.impact([2, 1, 2], p);
         snd.boom();
-        fx.text('ズドドドド', { at: V(-0.3, 2.35, -3.4), size: 0.34, a: INK_WHITE[0], b: INK_RED[1], life: 0.6, grow: 0.3 });
+        fx.text('RATATATA!', { at: V(-0.3, 2.35, -3.4), size: 0.34, a: INK_WHITE[0], b: INK_RED[1], life: 0.6, grow: 0.3 });
       }
     }));
     // 6 · Dính bảng
@@ -871,6 +908,9 @@ class RollUlt extends Ult {
     });
     this.at(7.25, () => { w.onBanner({ kind: 'grade', q: L('Bài làm trên bảng', 'Work on the board'), a: L('Bằng cả cơ thể.', 'With the whole body.'), score: '0' }); snd.stamp(); w.dir.shake(0.1); });
     this.at(8.0, () => w.onBanner({ kind: 'say', who: L('Thầy', 'Teacher'), text: L('Không điểm. Về chỗ.', 'Zero. Sit down.') }));
+    this.at(0.01, () => w.domains.set('teacher', V(0, 0, 0)));
+    this.at(6.72, () => w.domains.set(null));
+    this.insert(5.3, () => new Flurry(w, A, D));
     this.begin();
   }
   /** Ngòi bút trượt xuống danh sách, chậm dần rồi dừng đúng tên nạn nhân. */

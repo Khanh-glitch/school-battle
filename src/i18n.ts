@@ -1,32 +1,16 @@
-import { useSyncExternalStore } from 'react';
-
-export type Lang = 'vi' | 'en';
-const KEY = 'bos-lang';
-let lang: Lang = 'vi';
-try {
-  const s = localStorage.getItem(KEY);
-  if (s === 'en' || s === 'vi') lang = s;
-} catch {
-  /* chế độ riêng tư: dùng mặc định */
+/**
+ * School Battle ships in English only (international PC release).
+ * The legacy call sites pass [vi, en] pairs; we always resolve the English side.
+ */
+export type Lang = 'en';
+export const getLang = (): Lang => 'en';
+export function setLang(_l: Lang) {
+  /* single language build */
 }
-const subs = new Set<() => void>();
-export const getLang = () => lang;
-export function setLang(l: Lang) {
-  lang = l;
-  document.documentElement.lang = l;
-  try {
-    localStorage.setItem(KEY, l);
-  } catch {
-    /* bỏ qua */
-  }
-  subs.forEach((f) => f());
-}
-export const L = (vi: string, en: string) => (lang === 'vi' ? vi : en);
+export const L = (_vi: string, en: string) => en;
 export type T2 = [vi: string, en: string];
-export const tr = (t: T2) => (lang === 'vi' ? t[0] : t[1]);
-export function useLang() {
-  return useSyncExternalStore((cb) => {
-    subs.add(cb);
-    return () => subs.delete(cb);
-  }, getLang);
+export const tr = (t: T2) => t[1];
+export function useLang(): Lang {
+  return 'en';
 }
+if (typeof document !== 'undefined') document.documentElement.lang = 'en';

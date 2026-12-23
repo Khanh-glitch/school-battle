@@ -6,7 +6,10 @@ import { Director } from './camera';
 import { Actor, type FighterId } from './cast';
 import type { Character } from './character';
 import { Classroom, ROOM, bakeMob, type BoardId, type MoodId } from './classroom';
+import { Domains } from './domains';
 import { Fx } from './fx';
+import { Ghosts } from './ghosts';
+import { Stage } from './stage';
 import { G } from './glsl';
 import { Pipeline } from './pipeline';
 import { makeBall, makeBubble, makeBucket, makeChalk, makeCompass, makeMom, makeRedPen, makeSchool, makeSlip, makeSlipper, type Mom } from './props';
@@ -62,6 +65,9 @@ export class World {
   readonly shots: Partial<Record<string, HTMLCanvasElement>> = {};
 
   runner: Runner | null = null;
+  readonly domains: Domains;
+  readonly ghosts = new Ghosts();
+  readonly stage: Stage;
   now = 0;
   private acc = 0;
   stop = 0;
@@ -84,7 +90,9 @@ export class World {
     this.scene.add(this.room.group, this.fx.group);
     this.teacher = this.actor('sensei', 2);
     this.teacher.weapon!.visible = false;
-    this.scene.add(this.compass, this.pen, this.chalk, this.bubble.mesh);
+    this.scene.add(this.compass, this.pen, this.chalk, this.bubble.mesh, this.ghosts.group);
+    this.domains = new Domains(this);
+    this.stage = new Stage(this);
     this.setMood('dusk');
     this.reset();
   }
@@ -115,6 +123,7 @@ export class World {
     const boy = await mob(w.actor('fumi', 0).c, [0.36, 0.26, 0.24]);
     const boy2 = boy.clone();
     w.room.fur.setMobs([girl, boy, girl.clone(), boy2]);
+    await w.domains.ready;
     w.reset();
     return w;
   }
@@ -183,6 +192,9 @@ export class World {
 
   reset() {
     this.setProofStage(false);
+    this.domains.set(null);
+    this.ghosts.clear();
+    this.stage.clear();
     this.fx.clear();
     this.room.fur.squeeze = 0;
     this.room.fur.snap('arena', true);
@@ -212,8 +224,18 @@ export class World {
   }
 
   /** Trả nhân vật về trạng thái sạch: không mực, không tóc xù, không bẹp. */
+  resetRim(a: Actor) {
+    a.c.u.uRimCol.value.set(this.rim[0], this.rim[1], this.rim[2]);
+  }
   clean(a: Actor) {
     a.c.u.uDark.value = 0;
+    a.c.u.uScuff.value = 0;
+    a.c.u.uShadeT.value.set(1, 1, 1);
+    a.c.u.uKeyT.value.set(1, 1, 1);
+    a.c.u.uRim.value = 1;
+    a.c.locked = false;
+    a.c.speed = 1;
+    a.c.resetScale();
     a.c.u.uFlash.value.w = 0;
     a.c.u.uRimCol.value.set(this.rim[0], this.rim[1], this.rim[2]);
     a.c.root.rotation.set(0, a.c.yaw, 0);
@@ -237,6 +259,7 @@ export class World {
     p.uLines.value = p.uZoom.value = p.uSplit.value = p.uLid.value = p.uBg.value = p.uDesat.value = p.uSolar.value = 0;
     p.uFlashS.value.w = 0;
     p.uParaffin.value = 1;
+    p.uManga.value = 0;
     p.uVig.value = 0.42;
     p.uCtr.value.set(0.5, 0.5);
     this.dir.shiftX = this.dir.shiftY = 0;
@@ -367,8 +390,17 @@ export class World {
       if (!a.root.visible) continue;
       const f = a.c.u.uFlash.value;
       f.w = sim > 0 || f.w < 0.02 ? damp(f.w, 0, 16, dt) : f.w;
-      a.c.light(this.dir.cam, dt);
+      if (!a.c.locked) a.c.light(this.dir.cam, dt);
     }
+    this.ghosts.update(sim);
+    let pa: THREE.Vector3 | undefined;
+    let pb: THREE.Vector3 | undefined;
+    for (const a of this.actors.values()) {
+      if (!a.root.visible || a === this.teacher) continue;
+      if (!pa) pa = a.pos;
+      else pb ??= a.pos;
+    }
+    this.domains.update(dt, this.dir.cam, pa, pb);
   }
 
   render() {
@@ -443,15 +475,24 @@ export class World {
     fx.ink(p);
     fx.flare(p);
     fx.chalkPath([p, d]);
-    fx.text('ドP0', { at: p });
+    fx.text('AB0!', { at: p });
     const show = [this.compass, this.pen, this.chalk, this.bubble.mesh, this.slipper, this.ball, this.mom.group, this.school.group];
     show.forEach((o) => (o.visible = true));
     this.scene.add(this.slip);
+    // compile the domain floor, prop sets and after-image shader before the first fight
+    this.domains.prewarm(this.pipe.r);
+    this.domains.set('geometry');
+    const ghost = this.actor('shino', 0);
+    ghost.root.visible = true;
+    this.ghosts.spawn(ghost, [1, 1, 1], 1);
     this.dir.cam.position.set(0, 3, 9);
     this.dir.cam.lookAt(0, 1, 0);
     this.dir.cam.updateMatrixWorld();
     this.pipe.render(this.scene, this.dir.cam);
     show.forEach((o) => (o.visible = false));
+    this.domains.set(null);
+    this.ghosts.clear();
+    ghost.root.visible = false;
     this.slip.removeFromParent();
     fx.shelve();
     this.reset();

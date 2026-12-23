@@ -19,6 +19,7 @@ uniform float uGrey; uniform float uBloom; uniform float uEdge; uniform float uZ
 uniform float uSplit; uniform float uVig; uniform float uLid; uniform vec4 uFlashS; uniform float uBg; uniform float uBgMode;
 uniform float uDesat; uniform vec3 uPar1; uniform vec3 uPar2; uniform vec3 uVoid; uniform float uCut; uniform float uParaffin; uniform float uSolar;
 uniform vec2 uCtr; uniform vec3 uBgA; uniform vec3 uBgB; uniform vec3 uLinesC;
+uniform float uDom; uniform sampler2D tDom; uniform vec4 uDomT; uniform float uManga; uniform vec3 uMangaC;
 varying vec2 vUv;
 float radial(vec2 uv,float n,float inner,float seed){
   vec2 d=(uv-uCtr)*vec2(uRes.x/uRes.y,1.); float a=atan(d.y,d.x)/6.2831853+.5; float r=length(d);
@@ -54,6 +55,15 @@ void main(){
     lc=mix(lc,CHALK*chalkGrain(gl_FragCoord.xy),uBoard);
     c=mix(c,lc,clamp(e,0.,1.));
   }
+  // Domain Shift: painted backdrop behind the character mask, revealed by an ink tear.
+  if(uDom>0.){
+    vec2 q=(uv-.5)*uDomT.z+.5+uDomT.xy; vec3 d=texture2D(tDom,clamp(q,vec2(.002),vec2(.998))).rgb;
+    float tear=vn(uv*vec2(7.,4.)+3.)*.55+vn(uv*vec2(23.,17.))*.15+distance(uv,vec2(.5))*.42;
+    float limit=uDom*1.45; float rv=step(tear,limit); float body=step(.5,a.w);
+    if(uInk>.5){ float v=step(.45,dot(d,vec3(.33))); d=vec3(uInk>1.5?1.-v:v); }
+    c=mix(c,d,(1.-body)*rv);
+    c=mix(c,INKC,(1.-body)*rv*step(limit-.05,tear)*step(uDom,.99));
+  }
   // Thay phông nền bằng nền manga, giữ nguyên nhân vật nhờ mặt nạ MRT.
   if(uBg>0.){
     vec3 bg;
@@ -63,7 +73,7 @@ void main(){
     c=mix(c,mix(bg,c,ch),uBg);
   }
   // Khoảng trống ngoài phòng: tô như giấy tram manga chứ không để đen.
-  if(a.z<.001&&a.w<.01&&uBg<.5){ vec2 q=mat2(.707,-.707,.707,.707)*(gl_FragCoord.xy/uRes.y*1080.)/11.; float dt=length(fract(q)-.5); c=mix(uVoid,uVoid*1.5+.03,1.-smoothstep(.12+.24*uv.y,.18+.24*uv.y,dt)); c=mix(c,BOARD*.8,uBoard); if(uInk>.5) c=vec3(uInk>1.5?0.:1.); }
+  if(a.z<.001&&a.w<.01&&uBg<.5&&uDom<.001){ vec2 q=mat2(.707,-.707,.707,.707)*(gl_FragCoord.xy/uRes.y*1080.)/11.; float dt=length(fract(q)-.5); c=mix(uVoid,uVoid*1.5+.03,1.-smoothstep(.12+.24*uv.y,.18+.24*uv.y,dt)); c=mix(c,BOARD*.8,uBoard); if(uInk>.5) c=vec3(uInk>1.5?0.:1.); }
   float raw=1.-min(1.,uInk+uBoard);
   if(raw>.01){
     vec3 bl=texture2D(tBloom,uv).rgb; c=mix(c,1.-(1.-c)*(1.-bl*uBloom),raw);
@@ -81,6 +91,20 @@ void main(){
     float x=(vUv.x-.5)*2.; float y=(vUv.y-.5)*2.; float open=(1.-uLid)*1.5*(1.-x*x*.5);
     float lash=(vn(vec2(vUv.x*90.,1.))*.05+vn(vec2(vUv.x*31.,5.))*.05)*step(0.,y);
     float m=smoothstep(open-.035,open+.012,abs(y)+lash); c=mix(c,vec3(.085,.03,.05),m);
+  }
+  // Manga finish panel: paper, screentone, hatching, one accent colour and speed lines.
+  if(uManga>0.){
+    float Lm=dot(c,vec3(.299,.587,.114)); vec2 px=gl_FragCoord.xy/uRes.y*1080.;
+    vec2 rp=mat2(.707,-.707,.707,.707)*px/7.; float dots=length(fract(rp)-.5);
+    vec3 paper=vec3(.965,.94,.87), ink=vec3(.07,.04,.1), m;
+    if(Lm>.62) m=paper;
+    else if(Lm>.36) m=mix(paper,ink,1.-smoothstep(.27,.34,dots+(Lm-.36)*.75));
+    else if(Lm>.17) m=mix(paper,ink,max(1.-smoothstep(.44,.52,dots),hatch(px,.72,8.,1.7)));
+    else m=ink;
+    float sat=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
+    m=mix(m,uMangaC*(.55+.6*Lm),smoothstep(.34,.56,sat)*step(.26,Lm)*step(Lm,.82)*.92);
+    float rr=radial(uv,130.,.56,7.); m=mix(m,ink,rr*.9*smoothstep(.2,.48,distance(uv,vec2(.5))));
+    c=mix(c,m,uManga);
   }
   c=mix(c,vec3(dot(c,vec3(.299,.587,.114))),uGrey);
   c=mix(c,uFlashS.rgb,uFlashS.a);
@@ -113,6 +137,11 @@ export class Pipeline {
     uVoid: { value: new THREE.Vector3(0.16, 0.11, 0.2) },
     uCut: { value: 0 },
     uSolar: { value: 0 },
+    uDom: { value: 0 },
+    tDom: { value: null as THREE.Texture | null },
+    uDomT: { value: new THREE.Vector4(0, 0, 0.85, 0) },
+    uManga: { value: 0 },
+    uMangaC: { value: new THREE.Vector3(1, 0.5, 0.2) },
     uCtr: { value: new THREE.Vector2(0.5, 0.5) },
   };
   private rt: THREE.WebGLRenderTarget;

@@ -1,19 +1,18 @@
 import { newPad, type Btn, type Pad } from './fight';
 
-/** Dùng `code` thay vì `key` để bộ gõ tiếng Việt không nuốt phím. */
-const P1: Record<string, Btn> = { KeyJ: 'atk', KeyK: 'k', KeyL: 'l', KeyI: 'ult', KeyU: 'guard', KeyO: 'dash', ShiftLeft: 'dash', Space: 'sit' };
-const P2: Record<string, Btn> = { Numpad1: 'atk', Numpad2: 'k', Numpad3: 'l', Numpad5: 'ult', Numpad4: 'guard', Numpad6: 'dash', Numpad0: 'sit', Enter: 'atk', ShiftRight: 'dash', Slash: 'guard' };
-const GP: [number, Btn][] = [[0, 'sit'], [2, 'atk'], [3, 'k'], [1, 'l'], [7, 'ult'], [5, 'dash'], [4, 'guard'], [6, 'guard']];
+/** `code` (physical keys) so IMEs never swallow inputs. */
+const P1: Record<string, Btn> = { KeyJ: 'atk', KeyK: 'chakra', KeyL: 'shur', KeyH: 'tilt', KeyI: 'ult', KeyU: 'guard', KeyO: 'dash', ShiftLeft: 'dash', Space: 'jump', KeyC: 'sit' };
+const P2: Record<string, Btn> = { Numpad1: 'atk', Numpad2: 'chakra', Numpad3: 'shur', Numpad7: 'tilt', Numpad5: 'ult', Numpad4: 'guard', Numpad6: 'dash', Numpad0: 'jump', NumpadDecimal: 'sit', Enter: 'atk', ShiftRight: 'dash', Slash: 'guard' };
+/** Standard gamepad: A jump, X attack, Y chakra, B shuriken, RB dash, LB/LT guard, RT ultimate, Back/L3 sit, R3 tilt. */
+const GP: [number, Btn][] = [[0, 'jump'], [2, 'atk'], [3, 'chakra'], [1, 'shur'], [7, 'ult'], [5, 'dash'], [4, 'guard'], [6, 'guard'], [8, 'sit'], [10, 'sit'], [11, 'tilt']];
 const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
 export class Input {
   readonly pads: [Pad, Pad] = [newPad(), newPad()];
   duo = false;
-  /** chỉ bắt phím khi đang trong trận */
   active = false;
   private down = new Set<string>();
   private was: boolean[][] = [[], []];
-  /** cần điều khiển ảo trên màn hình cảm ứng */
   readonly stick = { x: 0, y: 0 };
   onPause: () => void = () => undefined;
 
@@ -55,7 +54,7 @@ export class Input {
     }
   }
 
-  /** Gọi mỗi khung hình: gộp phím, cần ảo và gamepad. */
+  /** Every frame: merge keys, the virtual stick and gamepads. */
   poll() {
     const d = this.down;
     const ax = (n: string, p: string) => (d.has(p) ? 1 : 0) - (d.has(n) ? 1 : 0);

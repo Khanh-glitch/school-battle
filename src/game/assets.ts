@@ -151,9 +151,9 @@ export function loadAssets(onStep?: (done: number, total: number) => void): Prom
     const [dusk, day, night] = await Promise.all([skyUrl, dayUrl, nightUrl].map((u) => new THREE.TextureLoader().loadAsync(u)));
     for (const t of [dusk, day, night]) t.colorSpace = THREE.NoColorSpace;
     await Promise.all([
-      document.fonts.load('64px "Dela Gothic One"', 'ドÂỔ'),
+      document.fonts.load('64px "Dela Gothic One"', 'AÂỔ'),
       document.fonts.load('64px "M PLUS 1"', 'Âộ'),
-      document.fonts.load('64px "Yusei Magic"', '問点'),
+      document.fonts.load('64px "Yusei Magic"', 'QA'),
     ]).catch(() => undefined);
     onStep?.(ids.length + 1, ids.length + 1);
     return { cast, skies: { dusk, day, night }, font: new Font(glyphs as never) };

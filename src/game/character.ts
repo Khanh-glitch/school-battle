@@ -39,6 +39,7 @@ interface Ball { b: THREE.Object3D; o: THREE.Vector3; r: number; w: THREE.Vector
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
 
+export type Smear = 'armR' | 'armL' | 'legR' | 'legL';
 export type Face = 'calm' | 'angry' | 'shout' | 'smug' | 'joy' | 'shock' | 'sleep' | 'sad' | 'pain';
 const FACES: Record<Face, Record<string, number>> = {
   calm: {},
@@ -89,6 +90,10 @@ export class Character {
   private faceW: Record<string, number> = {};
   /** false: nội suy 60 hình/giây, chỉ dùng để so sánh trong phòng lab */
   limited = true;
+  /** a cinematic owns this character's lights */
+  locked = false;
+  private smear: { kind: Smear; wait: number; hold: number } | null = null;
+  private stretched: THREE.Bone[] = [];
 
   constructor(t: CharTemplate, o: CharOpts = {}) {
     this.scale = o.scale ?? 1;
@@ -205,8 +210,42 @@ export class Character {
     }
   }
 
+  /** Anime smear: elongate the striking limb for a single drawn frame. */
+  stretch(kind: Smear, wait: number, hold: number) {
+    this.resetStretch();
+    this.smear = { kind, wait, hold };
+  }
+  resetStretch() {
+    this.smear = null;
+    for (const b of this.stretched) b.scale.set(1, 1, 1);
+    this.stretched = [];
+  }
+  resetScale() {
+    this.resetStretch();
+    for (const n of POSED) this.bones[n]?.scale.set(1, 1, 1);
+  }
+  private tickSmear(dt: number) {
+    const s = this.smear;
+    if (!s) return;
+    if (s.wait > 0) {
+      s.wait -= dt;
+      if (s.wait > 0) return;
+      const side = s.kind.endsWith('R') ? 'R' : 'L';
+      const arm = s.kind.startsWith('arm');
+      const a = this.bones[(arm ? 'la' : 'll') + side];
+      const b = this.bones[(arm ? 'ha' : 'ft') + side];
+      a.scale.set(arm ? 1.34 : 1.1, arm ? 1.08 : 1.32, 1.08);
+      b.scale.setScalar(1.36);
+      this.stretched = [a, b];
+      return;
+    }
+    s.hold -= dt;
+    if (s.hold <= 0) this.resetStretch();
+  }
+
   update(dt: number) {
     if (dt <= 0) return;
+    this.tickSmear(dt);
     this.t += dt * this.speed;
     this.fadeT += dt;
     this.blinkT -= dt;

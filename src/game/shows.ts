@@ -35,6 +35,15 @@ export abstract class Show implements Runner {
     this.frame();
   }
   protected tick(_t: number, _dt: number) {}
+  /** Hook after the camera is placed: per-shot lighting rigs and forced perspective. */
+  protected onFrame(_shot: number) {}
+  private inserts: { t: number; make: () => Show }[] = [];
+  private child: Show | null = null;
+  /** Splice another cinematic (e.g. the compress–silence–explode flurry) into this timeline. */
+  insert(t: number, make: () => Show) {
+    this.inserts.push({ t, make });
+    this.inserts.sort((a, b) => a.t - b.t);
+  }
   private fire() {
     while (this.ci < this.cues.length && this.cues[this.ci].t <= this.t) this.cues[this.ci++].f();
   }
@@ -46,10 +55,25 @@ export abstract class Show implements Runner {
     this.w.dir.shot.roll = 0;
     s.cam(this.w.dir.shot, clamp((this.t - s.t) / (e - s.t)), this.t);
     this.w.dir.update(0, 0);
+    this.onFrame(i);
   }
 
   update(dt: number) {
     if (this.done) return;
+    if (this.child) {
+      this.child.update(dt);
+      if (this.child.done) {
+        this.child = null;
+        this.frame();
+      }
+      return;
+    }
+    const next = this.inserts[0];
+    if (next && this.t + dt >= next.t) {
+      this.inserts.shift();
+      this.child = next.make();
+      return;
+    }
     this.t += dt;
     this.tick(this.t, dt);
     this.frame();
@@ -144,7 +168,7 @@ export class IntroShow extends Show {
       fx.exams(V(0, 1, 0), 40, 6);
       fx.cubesBurst(V(0, 0.4, 0), 40, 7);
       fx.crack(V(0, 0, 0), 2.2, 4);
-      fx.text('ドォン', { at: V(-0.2, 2.75, 1.2), size: 0.95, a: INK_YELLOW[0], b: INK_YELLOW[1], life: 0.85, grow: 0.3, tilt: 0.12 });
+      fx.text('DOOOM!', { at: V(-0.2, 2.75, 1.2), size: 0.95, a: INK_YELLOW[0], b: INK_YELLOW[1], life: 0.85, grow: 0.3, tilt: 0.12 });
       A.c.play('air1', { fade: 0, restart: true });
       B.c.play('air2', { fade: 0, restart: true });
       A.c.setFace('shout', true);
@@ -216,17 +240,17 @@ export class LookShow extends Show {
         else { s.p.set(0, 1.24, lerp(-5.5, -5.2, u)); s.l.set(0, 1.0, -2.4); s.fov = 46; }
       } },
     ];
-    this.at(0.16, () => { snd.glint(); fx.text('くるっ', { at: T.c.head(V()).add(V(0.62, 0.24, 0.1)), size: 0.17, a: INK_WHITE[0], b: INK_BLUE[1], tilt: 0.1, yaw: 0, life: 0.42 }); });
+    this.at(0.16, () => { snd.glint(); fx.text('SWISH!', { at: T.c.head(V()).add(V(0.62, 0.24, 0.1)), size: 0.17, a: INK_WHITE[0], b: INK_BLUE[1], tilt: 0.1, yaw: 0, life: 0.42 }); });
     this.at(t2, () => {
       if (caught.length) {
         seated.forEach((u) => (u.a.root.visible = false));
         caught.slice(1).forEach((u) => (u.a.root.visible = false));
         w.bg(1, [0.05, 0.04, 0.09], [0.94, 0.95, 1]);
         snd.buzz();
-        fx.text('！！', { at: rel(caught[0].c, 0.27, 0.16, 0), size: 0.13, a: INK_RED[0], b: INK_RED[1], life: 0.6 });
+        fx.text('!!', { at: rel(caught[0].c, 0.27, 0.16, 0), size: 0.13, a: INK_RED[0], b: INK_RED[1], life: 0.6 });
       } else {
         snd.clock();
-        fx.text('シーン…', { at: V(0, 1.86, -2.4), size: 0.26, a: INK_WHITE[0], b: INK_WHITE[1], tilt: 0, yaw: 0, calm: true, life: this.dur - t2 });
+        fx.text('......', { at: V(0, 1.86, -2.4), size: 0.26, a: INK_WHITE[0], b: INK_WHITE[1], tilt: 0, yaw: 0, calm: true, life: this.dur - t2 });
       }
     });
     this.at(t2 + 0.5, () => { if (!caught.length) snd.clock(); });
@@ -266,7 +290,7 @@ export class ChalkShow extends Show {
       { t: 2.45, cam: (s, u) => { s.p.set(1.7, 1.5, lerp(-3.1, -3.3, u)); s.l.set(-0.5, 1.7, -6.9); s.fov = 42; s.roll = 0; } },
     ];
     this.at(0, () => { w.bg(1, [0.03, 0.02, 0.05], [0.5, 0.04, 0.08]); T.c.u.uDark.value = 0.84; snd.setMood('off'); });
-    this.at(0.28, () => { snd.glint(); T.glasses!.glint.value = 1; w.dir.punch(0.1); fx.text('キラーン', { at: rel(T.c, 0.13, 0.13, 0.1), size: 0.05, a: INK_WHITE[0], b: INK_BLUE[1], tilt: 0.16, yaw: 0, life: 0.46 }); });
+    this.at(0.28, () => { snd.glint(); T.glasses!.glint.value = 1; w.dir.punch(0.1); fx.text('GLINT!', { at: rel(T.c, 0.13, 0.13, 0.1), size: 0.05, a: INK_WHITE[0], b: INK_BLUE[1], tilt: 0.16, yaw: 0, life: 0.46 }); });
     this.at(0.74, () => { w.bg(0); T.c.u.uDark.value = 0; T.c.play('wind', { fade: 0 }); });
     this.at(0.9, () => T.c.play('throw', { fade: 0 }));
     this.at(0.98, () => {
@@ -294,7 +318,7 @@ export class ChalkShow extends Show {
       fx.burst(g, 1.05, [1, 0.42, 0.3], 0.2);
       fx.streaks(g, 34, 13, undefined, V(0, 0.1, 1));
       fx.smoke(g, 10, { spread: 3, size: 0.24, tone: 1, life: 0.6 });
-      fx.text('ビシィッ', { at: V(0.1, 2.15, 2.2), size: 0.5, a: INK_RED[0], b: INK_RED[1], tilt: 0.14, yaw: 0.25, grow: 0.2, life: 0.85 });
+      fx.text('THWIP!', { at: V(0.1, 2.15, 2.2), size: 0.5, a: INK_RED[0], b: INK_RED[1], tilt: 0.14, yaw: 0.25, grow: 0.2, life: 0.85 });
       caught.forEach((u) => { u.c.play('launch', { fade: 0 }); u.c.setFace('pain', true); });
       w.slow(0.45, 0.3);
     });
@@ -373,7 +397,7 @@ export class WallShow extends Show {
       fx.smoke(c, 24, { spread: 5, size: 0.5, up: 1.6, tone: 1 });
       fx.cubesBurst(c, 70, 8, [[0.16, 0.4, 0.33], [0.2, 0.46, 0.38], [0.95, 0.92, 0.84], [0.6, 0.42, 0.28]], 0.17);
       fx.streaks(c, 30, 14, undefined, V(0, 0.1, 1));
-      fx.text('ドッゴォン', { at: V(0.5, 2.7, -5.4), size: 0.72, a: INK_RED[0], b: INK_RED[1], life: 0.8, grow: 0.3 });
+      fx.text('KA-BOOOM!', { at: V(0.5, 2.7, -5.4), size: 0.72, a: INK_RED[0], b: INK_RED[1], life: 0.8, grow: 0.3 });
       u.c.play('launch', { fade: 0, restart: true });
       w.slow(0.5, 0.45);
     });
@@ -387,7 +411,7 @@ export class WallShow extends Show {
       fx.smoke(V(0, 0, 0.5), 7, { ring: true, spread: 3, size: 0.17, life: 0.5 });
       w.dir.shake(0.16);
     });
-    this.at(1.6, () => fx.text('シーン…', { at: V(0, 1.9, 1.4), size: 0.44, a: INK_WHITE[0], b: INK_WHITE[1], tilt: 0, yaw: 0, calm: true, life: 0.85 }));
+    this.at(1.6, () => fx.text('......', { at: V(0, 1.9, 1.4), size: 0.44, a: INK_WHITE[0], b: INK_WHITE[1], tilt: 0, yaw: 0, calm: true, life: 0.85 }));
     this.at(1.7, () => { snd.clock(); if (w.teacherOn) w.onBanner({ kind: 'say', who: L('Thầy lớp bên', 'Teacher next door'), text: L('Em nhầm lớp à?', 'Wrong classroom?') }); });
     this.at(2.1, () => snd.clock());
     this.at(2.55, () => {

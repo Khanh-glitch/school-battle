@@ -53,7 +53,7 @@ export default function App() {
     if (game && host.current && scr !== 'blueprint') {
       game.mount(host.current);
       game.visible = true;
-    }
+    } else if (game && scr === 'blueprint') game.visible = false; // don't burn GPU behind the dossier
   }, [game, scr]);
 
   const home = useCallback(() => {
@@ -173,7 +173,7 @@ export default function App() {
       {scr === 'gpa' && run && <Gpa game={game} run={run} home={home} />}
       {scr === 'fight' && hud && <Hud game={game} h={hud} banner={banner} need={need} tips={!touch && fights <= 2} />}
       {scr === 'fight' && hud && touch && !pause && <Touch game={game} cine={hud.phase === 'cine'} />}
-      {scr === 'fight' && !pause && <button type="button" className="pause-btn" aria-label={L('Tạm dừng', 'Pause')} onClick={() => game.input.onPause()}>II</button>}
+      {scr === 'fight' && !pause && hud?.phase !== 'cine' && <button type="button" className="pause-btn" aria-label={L('Tạm dừng', 'Pause')} onClick={() => game.input.onPause()}>II</button>}
       {scr === 'fight' && pause && <Pause game={game} id={hud?.side[0].id ?? 'shino'} resume={() => { game.paused = false; setPause(false); }} quit={home} restart={() => fight(mode, mode === 'arcade' && run ? { p: [run.me, run.order[run.day]], level: [0, 1, 1, 2, 2, 3][run.day], mood: MOODS[run.day % 3] } : pick, run)} />}
       {scr === 'result' && hud && (
         <Result

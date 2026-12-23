@@ -19,6 +19,7 @@ Thumbs.db
 
 # Captures and delivery bundles are not source
 /screenshots/
+/.shots/
 /captures/
 /qa/
 *.zip

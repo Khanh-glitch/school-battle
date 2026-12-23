@@ -19,6 +19,7 @@ export class Director {
   private off = new THREE.Vector3();
   private offR = 0;
   private punchA = 0;
+  private kickO = new THREE.Vector3();
   /** dời khung hình sang phải/trái để chừa chỗ cho chữ, đơn vị nửa màn hình */
   shiftX = 0;
   shiftY = 0;
@@ -32,8 +33,13 @@ export class Director {
   punch(a: number) {
     this.punchA = a;
   }
+  /** Momentum: the lens is dragged along the line of force, then springs back. */
+  kick(v: THREE.Vector3) {
+    this.kickO.addScaledVector(v, this.calm ? 0.25 : 1);
+  }
   /** Cắt cảnh tức thì, không nội suy. */
   cut() {
+    this.kickO.set(0, 0, 0);
     this.cur.p.copy(this.shot.p);
     this.cur.l.copy(this.shot.l);
     this.cur.fov = this.shot.fov;
@@ -61,7 +67,8 @@ export class Director {
     }
     this.shakeA = damp(this.shakeA, 0, 6.5, dt);
     this.punchA = damp(this.punchA, 0, 9, dt);
-    this.cam.position.copy(c.p).add(this.off);
+    this.kickO.multiplyScalar(Math.exp(-10 * dt));
+    this.cam.position.copy(c.p).add(this.off).add(this.kickO);
     this.cam.up.set(0, 1, 0);
     // Nhìn thẳng đứng xuống thì "lên" phải là hướng bảng.
     if (Math.abs(c.p.x - c.l.x) + Math.abs(c.p.z - c.l.z) < 0.12) this.cam.up.set(0, 0, -1);

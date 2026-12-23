@@ -438,6 +438,69 @@ export const POSES = {
   AA1, AA2, AAW, AAH, AK1, AK2, SPEAR, BLOCK, BLOCK_HIT, DODGE, WALL, JJ_A, JJ_B, HOP_A, LAUGH_A, LAUGH_B, PHONE, BOW, WHISTLE, CHEER, FOLD, POUR, COUGH,
 };
 
+
+/* ---------- Storm-style kit: jumps, dashes, grabs, rebounds ---------- */
+const JUMP_UP = P({
+  hips: [-8, 0, 0], spine: [-8, 0, 0], chest: [-4, 0, 0], head: [6, 0, 0], uaL: [20, -30, 34], laL: [0, -44, 0], uaR: [20, 30, -34], laR: [0, 44, 0], fl: 0.9, fr: 0.9,
+  ulL: [66, 0, -6], llL: [-108, 0, 0], ftL: [-20, 0, 0], ulR: [18, 0, 6], llR: [-84, 0, 0], ftR: [-34, 0, 0], gnd: false, hy: 0.98,
+});
+const JUMP_FALL = V(JUMP_UP, { spine: [6, 0, 0], head: [-8, 0, 0], uaL: [44, -16, -6], uaR: [44, 16, 6], laL: [0, -20, 0], laR: [0, 20, 0], ulL: [34, 0, -10], llL: [-44, 0, 0], ulR: [12, 0, 10], llR: [-30, 0, 0] });
+const LAND = P({ hips: [-22, 0, 0], spine: [-18, 0, 0], head: [14, 0, 0], uaL: [10, -20, 58], uaR: [10, 20, -58], ulL: [72, 0, -10], llL: [-94, 0, 0], ulR: [34, 0, 12], llR: [-78, 0, 0], ftR: [-24, 0, 0] });
+const NDASH = P({
+  hips: [-52, 6, 0], spine: [-16, 0, 0], chest: [-6, 0, 0], neck: [30, 0, 0], head: [34, 0, 0], uaL: [-62, 0, 66], laL: [0, -8, 0], uaR: [-58, 0, -66], laR: [0, 8, 0], fl: 1, fr: 1,
+  ulL: [62, 0, -4], llL: [-70, 0, 0], ulR: [-30, 0, 4], llR: [-20, 0, 0], ftR: [-40, 0, 0], gnd: false, hy: 0.86,
+});
+const CDASH = P({
+  hips: [-58, -14, 0], spine: [-10, -8, 0], chest: [0, -6, 0], neck: [26, 10, 0], head: [30, 12, 0], uaR: [0, 92, -6], laR: [0, 4, 0], fr: 1, uaL: [-40, 0, 62], laL: [0, -70, 0], fl: 1,
+  ulL: [34, 0, -6], llL: [-64, 0, 0], ulR: [-22, 0, 8], llR: [-14, 0, 0], ftL: [-40, 0, 0], ftR: [-40, 0, 0], gnd: false, hy: 0.92,
+});
+const CHARGE = P({
+  hips: [-6, 0, 0], spine: [4, 0, 0], chest: [10, 0, 0], neck: [-6, 0, 0], head: [-10, 0, 0], uaL: [8, -12, 56], laL: [0, -104, 0], uaR: [8, 12, -56], laR: [0, 104, 0], fl: 1, fr: 1,
+  ulL: [22, 0, -22], llL: [-38, 0, 0], ulR: [22, 0, 22], llR: [-38, 0, 0],
+});
+const HANDSIGN = P({
+  spine: [-6, 0, 0], head: [-6, 0, 0], uaL: [6, -64, 44], laL: [30, -104, 0], uaR: [6, 64, -44], laR: [30, 104, 0], fl: 0.9, fr: 0.9, ptL: 1, ptR: 1,
+  ulL: [14, 0, -16], llL: [-22, 0, 0], ulR: [-4, 0, 16], llR: [-14, 0, 0],
+});
+const GRAB_R = P({
+  hips: [-14, 0, 0], spine: [-18, 0, 0], head: [16, 0, 0], uaL: [8, -84, 6], laL: [0, -14, 0], uaR: [8, 84, -6], laR: [0, 14, 0], fl: 0, fr: 0,
+  ulL: [50, 0, -8], llL: [-56, 0, 0], ulR: [-26, 0, 10], llR: [-10, 0, 0],
+});
+const LIFT = P({
+  hips: [10, 0, 0], spine: [16, 0, 0], chest: [16, 0, 0], head: [12, 0, 0], uaL: [62, -62, -24], laL: [0, -58, 0], uaR: [62, 62, 24], laR: [0, 58, 0], fl: 0.8, fr: 0.8,
+  ulL: [12, 0, -16], llL: [-14, 0, 0], ulR: [-6, 0, 16], llR: [-8, 0, 0],
+});
+const DRIVE = P({
+  hips: [-34, 0, 0], spine: [-36, 0, 0], head: [20, 0, 0], uaL: [-12, -62, 40], laL: [0, -18, 0], uaR: [-12, 62, -40], laR: [0, 18, 0], fl: 0.8, fr: 0.8,
+  ulL: [78, 0, -12], llL: [-96, 0, 0], ulR: [22, 0, 12], llR: [-80, 0, 0], ftR: [-30, 0, 0],
+});
+const SWEEP_W = V(CROUCH, { hips: [-30, -30, 0], ulR: [40, -30, 20], llR: [-40, 0, 0] });
+const SWEEP_H = P({
+  hips: [-24, 52, 0], spine: [-22, 12, 0], neck: [10, -26, 0], head: [16, -34, 0], uaL: [22, -24, 56], laL: [0, -60, 0], uaR: [-32, 0, -34], laR: [0, 24, 0], fl: 1, fr: 1,
+  ulL: [108, 0, -10], llL: [-132, 0, 0], ulR: [46, 0, 52], llR: [-6, 0, 0], ftR: [-10, 0, 0],
+});
+const STOMP_W = P({
+  hips: [10, 0, 0], spine: [10, 0, 0], head: [-10, 0, 0], uaL: [34, -20, 24], laL: [0, -40, 0], uaR: [34, 20, -24], laR: [0, 40, 0], fl: 1, fr: 1,
+  ulR: [112, 0, 6], llR: [-118, 0, 0], ulL: [-6, 0, -6], llL: [-12, 0, 0], y: 0.1,
+});
+const STOMP_H = P({
+  hips: [-14, 0, 0], spine: [-24, 0, 0], head: [18, 0, 0], uaL: [-24, 0, 40], uaR: [-24, 0, -40], fl: 1, fr: 1,
+  ulR: [36, 0, 8], llR: [-20, 0, 0], ulL: [52, 0, -10], llL: [-96, 0, 0], ftL: [-30, 0, 0],
+});
+const KNEE = P({
+  hips: [12, 14, 0], spine: [12, 0, 0], head: [-12, -8, 0], ulR: [106, 0, 4], llR: [-132, 0, 0], ftR: [-20, 0, 0], ulL: [-12, 0, -4], llL: [-6, 0, 0], ftL: [-32, 0, 0],
+  uaL: [34, -44, 40], laL: [0, -92, 0], uaR: [-24, 0, -52], laR: [0, 52, 0], fl: 1, fr: 1, y: 0.14,
+});
+const AWAKE = P({
+  hips: [8, 0, 0], spine: [14, 0, 0], chest: [18, 0, 0], neck: [12, 0, 0], head: [18, 0, 0], uaL: [-14, -8, 34], laL: [0, -18, 0], uaR: [-14, 8, -34], laR: [0, 18, 0], fl: 1, fr: 1,
+  ulL: [6, 0, -20], llL: [-12, 0, 0], ulR: [6, 0, 20], llR: [-12, 0, 0],
+});
+const SLIDE = P({
+  hips: [62, 0, 0], spine: [8, 0, 0], neck: [-20, 0, 0], head: [-32, 0, 0], ulR: [104, 0, 4], llR: [-6, 0, 0], ftR: [-10, 0, 0], ulL: [62, 0, -12], llL: [-124, 0, 0],
+  uaL: [-30, -10, 24], laL: [0, -30, 0], uaR: [-40, 10, -30], laR: [0, 30, 0], fl: 0.6, fr: 0.6, gnd: false, hy: 0.24,
+});
+const FLIP = (a: number): Pose => V(LAUNCH1, { hips: [a, 0, 0], ulL: [92, 0, -6], llL: [-118, 0, 0], ulR: [88, 0, 6], llR: [-112, 0, 0], uaL: [20, -50, 30], uaR: [20, 50, -30], laL: [0, -90, 0], laR: [0, 90, 0], hy: 0.8 });
+
 export const CLIPS = {
   stand: { keys: [[0, STAND], [1.4, V(STAND, { spine: [-1.5, 0, 0], head: [-4, 0, 1] })], [2.8, STAND]], loop: true },
   guard: { keys: [[0, GUARD], [0.5, GUARD2, 'inOut'], [1, GUARD, 'inOut']], loop: true },
@@ -515,6 +578,24 @@ export const CLIPS = {
   fold: { keys: [[0, FOLD], [1.1, V(FOLD, { chest: [10, 0, 0], head: [4, 8, 0] }), 'inOut'], [2.2, FOLD, 'inOut']], loop: true },
   pour: { keys: [[0, POUR], [0.4, V(POUR, { uaR: [76, 60, -24], head: [-14, 0, 8] }), 'inOut'], [0.8, POUR, 'inOut']], loop: true },
   cough: { keys: [[0, COUGH], [0.1, V(COUGH, { spine: [-36, 0, 0], head: [-20, 0, 0] }), 'outExpo'], [0.3, COUGH, 'inOut'], [0.8, COUGH]], loop: true },
+  /* ---- Storm kit ---- */
+  jump: { keys: [[0, LAND], [0.08, JUMP_UP, 'outCubic']], fps: 24 },
+  fall: { keys: [[0, JUMP_UP], [0.18, JUMP_FALL, 'inOut']], fps: 18 },
+  land: { keys: [[0, LAND], [0.12, V(LAND, { hips: [-14, 0, 0] }), 'outCubic']], fps: 24 },
+  ndash: { keys: [[0, NDASH], [0.09, V(NDASH, { ulL: [50, 0, -4], ulR: [-18, 0, 4] })], [0.18, NDASH]], loop: true, fps: 24 },
+  cdash: { keys: [[0, V(CDASH, { uaR: [-20, -40, -30], laR: [0, 90, 0] })], [0.11, CDASH, 'inExpo']], fps: 30 },
+  charge: { keys: [[0, CHARGE], [0.07, V(CHARGE, { spine: [1, 2, 0], chest: [8, -2, 0] })], [0.14, CHARGE]], loop: true, fps: 24 },
+  handsign: { keys: [[0, GUARD], [0.08, HANDSIGN, 'outExpo']], fps: 24 },
+  grabReach: { keys: [[0, GUARD], [0.16, GRAB_R, 'inExpo'], [0.5, V(GRAB_R, { spine: [-8, 0, 0] }), 'outCubic']], fps: 24 },
+  lift: { keys: [[0, GRAB_R], [0.2, LIFT, 'outBack']], fps: 24 },
+  drive: { keys: [[0, LIFT], [0.1, DRIVE, 'inExpo'], [0.4, DRIVE]], fps: 24 },
+  thrown: { keys: [[0, LAUNCH1], [0.2, LAUNCH2], [0.4, LAUNCH1]], loop: true, fps: 18 },
+  rebound: { keys: [[0, FLIP(60)], [0.08, FLIP(-60)], [0.16, FLIP(-180)], [0.24, FLIP(-300)], [0.32, V(JUMP_FALL, { hips: [-360, 0, 0] })]], fps: 30 },
+  sweep: { keys: [[0, SWEEP_W], [0.1, SWEEP_H, 'inExpo'], [0.36, V(SWEEP_H, { hips: [-22, 70, 0] }), 'outCubic']], fps: 24 },
+  stomp: { keys: [[0, CROUCH], [0.1, STOMP_W, 'outCubic'], [0.18, STOMP_H, 'inExpo'], [0.55, STOMP_H]], fps: 24 },
+  knee: { keys: [[0, CROUCH], [0.08, KNEE, 'inExpo'], [0.28, V(KNEE, { ulR: [96, 0, 4] }), 'outCubic']], fps: 30 },
+  awaken: { keys: [[0, CHARGE], [0.3, CHARGE], [0.38, AWAKE, 'outExpo'], [1.2, AWAKE]], fps: 24 },
+  slide: { keys: [[0, V(RUN_A, { hips: [-10, 0, 0] })], [0.1, SLIDE, 'outExpo'], [0.45, SLIDE]], fps: 24 },
 } satisfies Record<string, Clip>;
 
 export type ClipName = keyof typeof CLIPS;

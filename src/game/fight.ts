@@ -5,25 +5,37 @@ import { CARDS, QUIZ, deal, type Card, type Quiz } from './cards';
 import { IDLE, type Actor, type FighterId } from './cast';
 import type { Character } from './character';
 import { ARENA, FOE_SEATS, ROOM, type MoodId } from './classroom';
-import { FIGHTERS, type Atk, type FighterDef } from './fighters';
+import { FIGHTERS, type Atk, type Dir, type El, type FighterDef } from './fighters';
 import { INK_BLUE, INK_PINK, INK_RED, INK_WHITE, INK_YELLOW, type RGB } from './fx';
 import { G } from './glsl';
 import type { ClipName } from './poses';
 import { ChalkShow, IntroShow, LookShow, WallShow, type Show } from './shows';
-import { castSkill, castUlt } from './skills';
-import { DEG, angDiff, clamp, damp, lerp, rng } from './util';
+import { ULT_DMG, castSkill, castUlt } from './skills';
+import { Stage } from './stage';
+import { castTilt, grabImpact, shoot } from './tactics';
+import { angDiff, clamp, damp, lerp, rng } from './util';
 import type { Runner, World } from './world';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const a = V();
 const b = V();
 
-export type Btn = 'atk' | 'k' | 'l' | 'ult' | 'dash' | 'guard' | 'sit';
-export type St = 'idle' | 'dash' | 'lunge' | 'atk' | 'chase' | 'air' | 'fall' | 'skill' | 'guard' | 'gstun' | 'hurt' | 'launch' | 'wall' | 'down' | 'up' | 'sit' | 'ctrl' | 'ko';
+/** Overdrive costs, Storm-style. */
+export const COST = { jutsu: 25, ult: 70, cdash: 12, charged: 8, cshur: 10, counter: 10 };
+export const MAX_SUBS = 4;
+export const AWAKE_TIME = 18;
+export const AWAKE_AT = 0.38;
+
+export type Btn = 'atk' | 'chakra' | 'jump' | 'shur' | 'tilt' | 'ult' | 'dash' | 'guard' | 'sit';
+export type Cmd = 'jutsu' | 'ult' | 'cdash' | 'cshur';
+export type St =
+  | 'idle' | 'step' | 'jump' | 'land' | 'ndash' | 'cdash' | 'charge' | 'awaken' | 'windup'
+  | 'atk' | 'chase' | 'air' | 'grab' | 'throw' | 'thrown' | 'shur' | 'tilt' | 'skill' | 'counter'
+  | 'guard' | 'gstun' | 'hurt' | 'launch' | 'wall' | 'down' | 'up' | 'rebound' | 'sit' | 'ctrl' | 'ko';
 export type Phase = 'intro' | 'fight' | 'warn' | 'cine' | 'quiz' | 'ko' | 'card' | 'over';
 export type Ctrl = 'point' | 'sleep' | 'jacks' | 'hop' | 'laugh' | 'dizzy' | 'broken';
 
-/** Tay cầm ảo: bàn phím, gamepad và cảm ứng đều đổ về đây. */
+/** Virtual pad: keyboard, gamepad and touch all feed it. */
 export interface Pad { x: number; y: number; held: Set<Btn>; pressed: Set<Btn> }
 export const newPad = (): Pad => ({ x: 0, y: 0, held: new Set(), pressed: new Set() });
 
@@ -34,12 +46,17 @@ export interface Unit {
   def: FighterDef;
   hp: number;
   max: number;
-  /** điểm số 0–10, đủ 10 thì tung tuyệt kỹ */
-  sc: number;
+  /** Overdrive 0–100 */
+  od: number;
   subs: number;
   subT: number;
   guard: number;
   guardAt: number;
+  /** uniform integrity 0–100; at 0 the uniform "breaks" */
+  uni: number;
+  broken: boolean;
+  awake: number;
+  awakeUsed: boolean;
   st: St;
   t: number;
   kx: number;
@@ -47,26 +64,45 @@ export interface Unit {
   vy: number;
   mx: number;
   mz: number;
+  sx: number;
+  sy: number;
   buf: Partial<Record<Btn, number>>;
   held: Set<Btn>;
+  /** chakra taps armed (1 = jutsu, 2 = ultimate) */
+  tap: number;
+  tapT: number;
+  holdK: number;
+  jumpTap: number;
   cur: Atk | null;
-  chain: number;
+  route: Dir;
+  idx: number;
+  queue: Dir | null;
   hit: boolean;
   landed: boolean;
-  queue: 'n' | 'f' | 'b' | null;
+  blockedHit: boolean;
+  aiDir: Dir;
+  aiAlt: boolean;
+  djump: boolean;
+  charged: boolean;
+  big: boolean;
   cdK: number;
   cdL: number;
+  cdS: number;
+  cdT: number;
+  cdG: number;
   inv: number;
   crit: boolean;
-  /** số đòn đang phải nhận liên tiếp */
+  stun: number;
+  counterT: number;
+  burn: number;
   taken: number;
   takenDmg: number;
+  noRebound: boolean;
   wallHit: boolean;
   fly: boolean;
   ctrl: { k: Ctrl; dur: number; path?: THREE.Vector3[]; d?: number; r?: number } | null;
   run: { dur: number; tick: (t: number, was: number) => void } | null;
   ban: { b: Btn; t: number } | null;
-  /** đảo nút */
   rev: number;
   size: { k: number; t: number };
   haste: number;
@@ -78,13 +114,15 @@ export interface Unit {
   revived: boolean;
   wins: number;
   seat: number;
-  stats: { dmg: number; best: number; perfect: number; caught: number; subs: number };
+  stats: { dmg: number; best: number; perfect: number; caught: number; subs: number; cancels: number; counters: number; rebounds: number };
 }
 
 export interface SideHud {
-  id: FighterId; alt: boolean; hp: number; max: number; sc: number; subs: number; guard: number; k: number; l: number; ban: Btn | null; crit: boolean; wins: number;
-  combo: number; comboDmg: number; mods: string[]; ctrl: Ctrl | null; mash: boolean;
+  id: FighterId; alt: boolean; hp: number; max: number; od: number; subs: number; guard: number; uni: number; broken: boolean;
+  awake: number; awakeReady: boolean; awakeUsed: boolean; k: number; l: number; shur: number; tilt: number; ban: Btn | null; crit: boolean; wins: number;
+  combo: number; comboDmg: number; route: string; armed: number; ultKill: boolean; burn: boolean; mods: string[]; ctrl: Ctrl | null; mash: boolean;
 }
+export interface FinishInfo { id: FighterId; name: string; tech: string; quote: string }
 export interface HudState {
   phase: Phase;
   side: [SideHud, SideHud];
@@ -101,6 +139,7 @@ export interface HudState {
   winner: 0 | 1 | null;
   stats: [Unit['stats'], Unit['stats']];
   banner: { id: number; text: string; sub: string } | null;
+  finish: FinishInfo | null;
   train: boolean;
 }
 
@@ -112,16 +151,27 @@ export interface FightOpts {
   mods?: [string[], string[]];
   mood?: MoodId;
   toWin?: number;
-  /** ép kiểu máy quay: sau lưng P1 hoặc đứng ngang */
   cam?: 'solo' | 'side';
   intro?: boolean;
 }
 
-/** Hai đứa ngồi bàn đầu, ngay sau lưng thầy: P1 bên trái khung hình khi nhìn từ bảng xuống. */
 const SEATS: [number, number] = [FOE_SEATS[1], FOE_SEATS[0]];
 const MOOD_NEXT: Record<MoodId, MoodId> = { dusk: 'day', day: 'night', night: 'dusk' };
 
-export interface Ent { t: number; life: number; tick: (dt: number, t: number) => void | boolean; end?: () => void }
+export interface Ent {
+  t: number;
+  life: number;
+  tick: (dt: number, t: number) => void | boolean;
+  end?: () => void;
+  /** projectiles can be deflected by dashes */
+  proj?: { owner: 0 | 1; pos: THREE.Vector3 };
+  dead?: boolean;
+}
+
+export interface HurtOpts {
+  by?: Unit; kb?: number; up?: number; wall?: boolean; stop?: number; lvl?: 0 | 1 | 2; from?: THREE.Vector3; pop?: boolean; slam?: boolean;
+  quiet?: boolean; keep?: boolean; stun?: number; uni?: number; el?: El; noRebound?: boolean;
+}
 
 export class Fight implements Runner {
   smooth = 9;
@@ -133,7 +183,9 @@ export class Fight implements Runner {
   show: Show | null = null;
   quiz: HudState['quiz'] = null;
   winner: 0 | 1 | null = null;
+  finish: FinishInfo | null = null;
   readonly attract: boolean;
+  readonly stage: Stage;
   private toast: HudState['toast'] = null;
   private toastN = 0;
   private banner: HudState['banner'] = null;
@@ -144,7 +196,6 @@ export class Fight implements Runner {
   private warnDur = 1.2;
   private looks = 0;
   private camA = 0;
-  private camSide = 1;
   private orbit = 0;
   private koT = 0;
   private koL: Unit | null = null;
@@ -161,9 +212,9 @@ export class Fight implements Runner {
     this.attract = o.mode === 'attract';
     w.reset();
     w.setMood(o.mood ?? 'dusk');
+    this.stage = w.stage;
     const mirror = o.p[0] === o.p[1];
     this.units = [this.make(0, w.actor(o.p[0], 0)), this.make(1, w.actor(o.p[1], 1, mirror))];
-    // Có thầy trên sàn đấu thì không còn ai viết bảng.
     w.teacherOn = !o.p.includes('sensei');
     w.teacher.root.visible = w.teacherOn;
     w.setBoard(o.p.includes('rin') ? 'chem' : o.p.includes('fumi') ? 'lit' : o.p.includes('shibu') ? 'eng' : 'math');
@@ -175,10 +226,13 @@ export class Fight implements Runner {
     const def = FIGHTERS[act.id];
     const pad = this.o.human[i];
     return {
-      i, a: act, c: act.c, def, hp: def.hp, max: def.hp, sc: 0, subs: 3, subT: 0, guard: 100, guardAt: 9, st: 'idle', t: 0, kx: 0, kz: 0, vy: 0, mx: 0, mz: 0, buf: {}, held: new Set(),
-      cur: null, chain: 0, hit: false, landed: false, queue: null, cdK: 0, cdL: 0, inv: 0, crit: false, taken: 0, takenDmg: 0, wallHit: false, fly: false, ctrl: null, run: null, ban: null, rev: 0,
-      size: { k: 1, t: 0 }, haste: 0, armor: 0, still: 0, pad, brain: pad || this.o.mode === 'train' ? null : new Brain(this.o.level), mods: new Set(this.o.mods?.[i] ?? []), revived: false, wins: 0, seat: SEATS[i],
-      stats: { dmg: 0, best: 0, perfect: 0, caught: 0, subs: 0 },
+      i, a: act, c: act.c, def, hp: def.hp, max: def.hp, od: 30, subs: MAX_SUBS, subT: 0, guard: 100, guardAt: 9, uni: 100, broken: false, awake: 0, awakeUsed: false,
+      st: 'idle', t: 0, kx: 0, kz: 0, vy: 0, mx: 0, mz: 0, sx: 0, sy: 0, buf: {}, held: new Set(), tap: 0, tapT: 0, holdK: 0, jumpTap: 9,
+      cur: null, route: 'n', idx: 0, queue: null, hit: false, landed: false, blockedHit: false, aiDir: 'n', aiAlt: false, djump: false, charged: false, big: false,
+      cdK: 0, cdL: 0, cdS: 0, cdT: 0, cdG: 0, inv: 0, crit: false, stun: 0.36, counterT: 0, burn: 0, taken: 0, takenDmg: 0, noRebound: false, wallHit: false, fly: false,
+      ctrl: null, run: null, ban: null, rev: 0, size: { k: 1, t: 0 }, haste: 0, armor: 0, still: 0, pad, brain: pad || this.o.mode === 'train' ? null : new Brain(this.o.level),
+      mods: new Set(this.o.mods?.[i] ?? []), revived: false, wins: 0, seat: SEATS[i],
+      stats: { dmg: 0, best: 0, perfect: 0, caught: 0, subs: 0, cancels: 0, counters: 0, rebounds: 0 },
     };
   }
 
@@ -190,38 +244,46 @@ export class Fight implements Runner {
   }
 
   /* ================================================================ */
-  /* VÒNG ĐẤU                                                          */
+  /* ROUNDS                                                            */
   /* ================================================================ */
 
   private startRound(intro: boolean) {
     const { w } = this;
     this.ents.forEach((e) => e.end?.());
     this.ents = [];
+    this.stage.clear();
+    w.domains.set(null);
+    w.ghosts.clear();
     w.fx.clear();
     w.clearLens();
     w.room.fur.snap('arena', true);
     w.bubble.mesh.visible = false;
     w.slip.removeFromParent();
     this.quiz = null;
+    this.finish = null;
     this.tiltT = 0;
-    this.clock = 90;
-    this.chalkT = this.round === 1 ? 9 : rng.range(8, 12);
+    this.clock = 99;
+    this.chalkT = this.round === 1 ? 11 : rng.range(9, 13);
     this.wallHp = 2;
     const X = [-1.9, 1.9];
     this.units.forEach((u, i) => {
       w.clean(u.a);
       u.max = u.def.hp + (u.mods.has('pan') ? 180 : 0);
       u.hp = u.max;
-      u.sc = Math.max(this.o.mode === 'train' ? 10 : Math.min(u.sc, 5), u.mods.has('seat') ? 4 : 0);
-      if (this.attract) u.sc = 7 + i;
-      u.subs = 3;
+      u.od = Math.max(this.o.mode === 'train' ? 100 : Math.min(u.od, 50), u.mods.has('seat') ? 45 : 30);
+      if (this.attract) u.od = 75 + i * 10;
+      u.subs = MAX_SUBS;
       u.guard = 100;
-      u.cdK = u.cdL = u.inv = u.vy = u.kx = u.kz = u.rev = u.haste = u.armor = u.taken = u.takenDmg = 0;
+      u.uni = 100;
+      u.broken = false;
+      u.awake = 0;
+      u.awakeUsed = false;
+      u.cdK = u.cdL = u.cdS = u.cdT = u.cdG = u.inv = u.vy = u.kx = u.kz = u.rev = u.haste = u.armor = u.taken = u.takenDmg = u.burn = u.counterT = u.tapT = u.tap = 0;
       u.size = { k: 1, t: 0 };
       u.ban = null;
       u.ctrl = null;
       u.run = null;
-      u.crit = u.fly = u.wallHit = false;
+      u.crit = u.fly = u.wallHit = u.noRebound = false;
       u.a.root.visible = true;
       u.c.place(X[i], 0.6 - i * 0.9, i ? -Math.PI / 2 : Math.PI / 2, 0);
       this.idle(u, 0);
@@ -234,8 +296,9 @@ export class Fight implements Runner {
     w.dir.cut();
     this.phase = 'fight';
     w.snd.setMood(this.o.p.includes('sensei') ? 'boss' : 'fight');
-    if (intro) this.play(new IntroShow(w, this.units[0], this.units[1]), () => this.say(L('Vào tiết!', 'Class is on!'), L(`Tiết ${this.round}`, `Period ${this.round}`)));
-    else if (!this.attract) this.say(this.o.mode === 'train' ? L('Tự học', 'Study hall') : L(`Tiết ${this.round}`, `Period ${this.round}`), this.o.mode === 'train' ? L('Máu và điểm tự hồi', 'Health and points refill') : L('Vào tiết!', 'Class is on!'));
+    const round = L('', `Period ${this.round}`);
+    if (intro) this.play(new IntroShow(w, this.units[0], this.units[1]), () => this.say(L('', 'FIGHT!'), round));
+    else if (!this.attract) this.say(this.o.mode === 'train' ? L('', 'Study Hall') : round, this.o.mode === 'train' ? L('', 'Meters refill automatically') : L('', 'FIGHT!'));
     this.push();
   }
 
@@ -266,17 +329,17 @@ export class Fight implements Runner {
       this.push();
     };
   }
-  /** Chuẩn bị sẵn bìa các-tông thế thân để lần đầu dùng không bị khựng. */
+  /** Pre-render substitution cardboard standees so the first use never hitches. */
   prewarm() {
     for (const u of this.units) this.w.fx.standee(this.w.portrait(u.a, 'full'));
   }
-  /** Bỏ qua phân cảnh: tua nhanh tới hết, vẫn chạy đủ tín hiệu. */
+  /** Skip a cinematic: fast-forward, still firing every cue. */
   skip() {
     const s = this.show;
     if (!s || s.t < 0.35) return;
     const w = this.w;
     w.snd.mute = true;
-    for (let i = 0; i < 1400 && this.show === s; i++) s.update(1 / 60);
+    for (let i = 0; i < 2400 && this.show === s; i++) s.update(1 / 60);
     w.snd.mute = this.attract;
     w.fx.clear();
     w.stop = 0;
@@ -284,13 +347,13 @@ export class Fight implements Runner {
   }
 
   /* ================================================================ */
-  /* CẬP NHẬT                                                          */
+  /* UPDATE                                                            */
   /* ================================================================ */
 
   update(dt: number, real: number) {
     this.hudT -= real;
     if (this.hudT <= 0) {
-      this.hudT = 1 / 14;
+      this.hudT = 1 / 20;
       this.push();
     }
     if (this.bannerT > 0 && (this.bannerT -= real) <= 0) {
@@ -320,32 +383,48 @@ export class Fight implements Runner {
     if (this.show || (this.phase as Phase) === 'quiz') return;
     for (const u of this.units) this.physics(u, dt);
     this.separate();
+    this.stage.update(this, dt);
     this.ents = this.ents.filter((e) => {
       e.t += dt;
-      const dead = e.tick(dt, e.t) === false || e.t >= e.life;
+      const dead = e.dead || e.tick(dt, e.t) === false || e.t >= e.life;
       if (dead) e.end?.();
       return !dead;
     });
     if (this.show) return;
-    this.tilt(dt);
+    this.roomTilt(dt);
     this.camera(false);
   }
 
-  /** Đọc phím vào bộ đệm. Bộ đệm không trôi khi hitstop nên bấm trước vẫn ăn. */
+  /* ---------- input buffer ---------- */
+
+  /** Buffered presses survive hitstop, so inputs made during impact still come out. */
   private sense(u: Unit, dt: number, real: number) {
     for (const k of Object.keys(u.buf) as Btn[]) u.buf[k] = (u.buf[k] ?? 0) - (dt > 0 ? real : 0);
+    if (dt > 0 && u.tapT > 0 && (u.tapT -= real) <= 0) u.tap = 0;
+    u.jumpTap += dt;
+    u.holdK = u.held.has('chakra') ? u.holdK + dt : 0;
     const p = u.pad;
     if (p) {
-      for (const x of p.pressed) u.buf[x] = 0.2;
+      const m = Math.hypot(p.x, p.y);
+      for (let x of p.pressed) {
+        // gamepad: a gentle stick tilt + attack = tilt move
+        if (x === 'atk' && m > 0.25 && m < 0.72) x = 'tilt';
+        if (x === 'chakra') {
+          u.tap = u.tapT > 0 ? u.tap + 1 : 1;
+          u.tapT = 0.6;
+        }
+        u.buf[x] = 0.22;
+      }
       p.pressed.clear();
       u.held = p.held;
-      const m = Math.hypot(p.x, p.y);
       const e = this.w.dir.cam.matrixWorld.elements;
       const rx = e[0];
       const rz = e[2];
       const l = Math.hypot(rx, rz) || 1;
       const k = m > 1 ? 1 / m : m < 0.2 ? 0 : 1;
       const s = u.rev > 0 ? -1 : 1;
+      u.sx = p.x * s;
+      u.sy = p.y * s;
       const X = p.x * k * s;
       const Y = -p.y * k * s;
       u.mx = (X * rx + Y * rz) / l;
@@ -355,14 +434,24 @@ export class Fight implements Runner {
     } else u.mx = u.mz = 0;
   }
   press(u: Unit, x: Btn) {
-    u.buf[x] = 0.12;
+    if (x === 'chakra') {
+      u.tap = u.tapT > 0 ? u.tap + 1 : 1;
+      u.tapT = 0.6;
+    }
+    u.buf[x] = 0.14;
+  }
+  /** AI shortcut for the chakra command inputs. */
+  cmd(u: Unit, c: Cmd) {
+    u.tap = c === 'ult' ? 2 : 1;
+    u.tapT = 0.5;
+    u.buf[c === 'cdash' ? 'jump' : c === 'cshur' ? 'shur' : 'atk'] = 0.2;
   }
   private take(u: Unit, x: Btn) {
     if ((u.buf[x] ?? 0) <= 0) return false;
     u.buf[x] = 0;
     if (u.ban?.b === x) {
       this.w.snd.buzz();
-      this.tell(L('Nội quy: nút này đang bị cấm!', 'School rules: that button is banned!'), u.i, 'bad');
+      this.tell(L('', 'School rules: that button is banned!'), u.i, 'bad');
       return false;
     }
     return true;
@@ -370,13 +459,82 @@ export class Fight implements Runner {
   private peek(u: Unit, x: Btn) {
     return (u.buf[x] ?? 0) > 0 && u.ban?.b !== x;
   }
+  /** Which chakra command is waiting in the buffer, if any. */
+  private peekCmd(u: Unit): Cmd | null {
+    const taps = u.tapT > 0 ? u.tap : u.held.has('chakra') ? 1 : 0;
+    if (!taps) return null;
+    if (this.peek(u, 'atk')) return taps >= 2 ? 'ult' : 'jutsu';
+    if (this.peek(u, 'jump')) return 'cdash';
+    if (this.peek(u, 'shur')) return 'cshur';
+    return null;
+  }
+  private eatCmd(u: Unit) {
+    u.tap = 0;
+    u.tapT = 0;
+    u.holdK = 0;
+    u.buf.atk = u.buf.jump = u.buf.shur = u.buf.chakra = u.buf.ult = 0;
+  }
+  private tryCommand(u: Unit, v: Unit) {
+    const c = this.peekCmd(u);
+    return c ? this.execute(u, v, c, false) : false;
+  }
+  private dirOf(u: Unit): Dir {
+    if (!u.pad) return u.aiDir;
+    return u.sy < -0.5 ? 'u' : u.sy > 0.5 ? 'd' : 'n';
+  }
+
+  private execute(u: Unit, v: Unit, c: Cmd, cancel: boolean): boolean {
+    const { w } = this;
+    if (u.ban?.b === 'chakra') {
+      this.eatCmd(u);
+      w.snd.buzz();
+      this.tell(L('', 'School rules: Overdrive is banned!'), u.i, 'bad');
+      return false;
+    }
+    if (u.od < COST[c]) {
+      this.eatCmd(u);
+      if (u.pad) {
+        w.snd.buzz();
+        this.tell(c === 'ult' ? L('', 'Ultimate needs 70 Overdrive — hold K to charge') : L('', 'Not enough Overdrive — hold K to charge'), u.i, 'bad');
+      }
+      return false;
+    }
+    this.eatCmd(u);
+    if (cancel) {
+      u.stats.cancels++;
+      w.fx.ring(u.c.head(V()), 0.8, 0.22, [1, 1, 1], false);
+      const label = c === 'ult' ? 'SECRET CANCEL!' : c === 'jutsu' ? 'JUTSU CANCEL!' : c === 'cdash' ? 'DASH CANCEL!' : 'THROW CANCEL!';
+      if (!this.attract) w.fx.text(label, { at: u.c.head(V()).add(V(0, 0.42, 0)), size: 0.2, a: INK_WHITE[0], b: u.def.rgb, life: 0.55, tilt: 0.08 });
+      // the golden zone guarantees the follow-up: hold the victim in hitstun
+      if (v.st === 'hurt' && (c === 'ult' || c === 'jutsu')) v.stun = Math.max(v.stun, v.t + (c === 'ult' ? 0.95 : 0.85));
+    }
+    if (c === 'jutsu') {
+      u.od -= COST.jutsu;
+      this.windup(u, v);
+    } else if (c === 'ult') castUlt(this, u, v);
+    else if (c === 'cdash') {
+      u.od -= COST.cdash;
+      this.cdash(u);
+    } else {
+      u.od -= COST.cshur;
+      this.shuriken(u, v, true);
+    }
+    return true;
+  }
+
+  /* ---------- meters ---------- */
 
   private meters(u: Unit, dt: number) {
+    const { w } = this;
     u.t += dt;
     u.inv = Math.max(0, u.inv - dt);
     const cd = dt * (u.mods.has('warm') ? 1.4 : 1);
     u.cdK = Math.max(0, u.cdK - cd);
     u.cdL = Math.max(0, u.cdL - cd);
+    u.cdS = Math.max(0, u.cdS - cd);
+    u.cdT = Math.max(0, u.cdT - cd);
+    u.cdG = Math.max(0, u.cdG - cd);
+    u.counterT = Math.max(0, u.counterT - dt);
     u.rev = Math.max(0, u.rev - dt);
     u.haste = Math.max(0, u.haste - dt);
     u.armor = Math.max(0, u.armor - dt);
@@ -384,11 +542,12 @@ export class Fight implements Runner {
     if (u.ban && (u.ban.t -= dt) <= 0) u.ban = null;
     if (u.st !== 'guard' && u.st !== 'gstun') u.guard = Math.min(100, u.guard + dt * 16);
     u.subT -= dt;
-    if (u.subT <= 0) u.subs = Math.min(3, u.subs + dt * (u.mods.has('proxy') ? 0.19 : 0.095));
+    if (u.subT <= 0) u.subs = Math.min(MAX_SUBS, u.subs + dt * (u.mods.has('proxy') ? 0.19 : 0.095));
+    if (this.phase === 'fight' && u.awake <= 0) u.od = Math.min(100, u.od + dt * 1.6);
     if (u.size.t > 0) {
       u.size.t -= dt;
       if (u.size.t <= 0) {
-        this.w.fx.smoke(u.c.pos, 9, { spread: 1.8, size: 0.26 });
+        w.fx.smoke(u.c.pos, 9, { spread: 1.8, size: 0.26 });
         u.size.k = 1;
       }
     }
@@ -397,14 +556,39 @@ export class Fight implements Runner {
     u.still = u.st === 'idle' && !u.mx && !u.mz ? u.still + dt : 0;
     if (u.still > 1 && u.mods.has('nap')) u.hp = Math.min(u.max, u.hp + dt * 26);
     if (this.o.mode === 'train') {
-      if (u.taken === 0) u.hp = Math.min(u.max, u.hp + dt * 700);
-      u.sc = 10;
-      u.subs = 3;
+      if (u.taken === 0) {
+        u.hp = Math.min(u.max, u.hp + dt * 700);
+        u.uni = Math.min(100, u.uni + dt * 60);
+        if (u.broken && u.uni >= 100) {
+          u.broken = false;
+          u.c.u.uScuff.value = 0;
+        }
+      }
+      u.od = 100;
+      u.subs = MAX_SUBS;
+      u.awakeUsed = false;
+    }
+    const tick = (k: number) => Math.floor(u.t * k) !== Math.floor((u.t - dt) * k);
+    if (u.burn > 0) {
+      const moving = u.st === 'ndash' || u.st === 'step' || u.st === 'cdash' || u.st === 'jump';
+      u.burn -= dt * (moving ? 3.5 : 1);
+      if (tick(9)) w.fx.smoke(u.c.pos.clone().setY(u.c.pos.y + rng.range(0.4, 1.4)), 1, { spread: 0.3, size: 0.13, up: 2.4, life: 0.4, col: rng.pick([[1, 0.55, 0.15], [1, 0.8, 0.25]] as RGB[]) });
+      if (tick(4) && this.o.mode !== 'train' && !this.attract) u.hp = Math.max(1, u.hp - 5);
+    }
+    if (u.awake > 0) {
+      u.awake -= dt;
+      if (tick(10)) w.fx.streaks(a.copy(u.c.pos).setY(u.c.pos.y + rng.range(0.2, 1.3)), 2, 2.4, [u.def.rgb, [1, 1, 1]], b.set(0, 1, 0));
+      if (tick(2) && u.st !== 'thrown') w.ghosts.spawn(u.a, u.def.rgb, 0.3);
+      if (u.awake <= 0) {
+        this.tell(L('', `${u.def.name}'s awakening wore off`), u.i, 'info');
+        w.resetRim(u.a);
+      }
     }
     const rim = u.c.u.uRimCol.value;
-    if (u.crit && Math.floor(this.w.now * 12) % 2) rim.set(1.6, 1.3, 0.35);
+    if (u.crit && Math.floor(w.now * 12) % 2) rim.set(1.6, 1.3, 0.35);
     else if (u.crit) rim.set(1, 0.7, 0.2);
-    if (!['hurt', 'launch', 'wall', 'ctrl', 'down'].includes(u.st) && u.taken) {
+    else if (u.awake > 0) rim.set(u.def.rgb[0] * 1.3, u.def.rgb[1] * 1.3, u.def.rgb[2] * 1.3);
+    if (!['hurt', 'launch', 'wall', 'ctrl', 'down', 'thrown'].includes(u.st) && u.taken) {
       const f = this.foe(u);
       f.stats.best = Math.max(f.stats.best, u.taken);
       u.taken = 0;
@@ -416,27 +600,44 @@ export class Fight implements Runner {
   set(u: Unit, st: St, clip?: ClipName, fade = 0.05, speed = 1) {
     u.st = st;
     u.t = 0;
-    u.hit = u.landed = false;
-    if (st !== 'skill') u.run = null;
+    u.hit = u.landed = u.blockedHit = false;
+    if (st !== 'skill' && st !== 'tilt') u.run = null;
     if (st !== 'ctrl') u.ctrl = null;
+    u.c.resetStretch();
     if (clip) u.c.play(clip, { fade, restart: true, speed });
   }
   idle(u: Unit, fade = 0.12) {
     this.set(u, 'idle', IDLE[u.def.id], fade);
-    u.chain = 0;
+    u.idx = 0;
     u.cur = null;
     u.queue = null;
     if (u.a.weapon) u.a.weapon.visible = true;
     if (u.a.book) u.a.book.visible = false;
     u.c.setFace(u.hp < u.max * 0.25 ? 'pain' : 'angry');
   }
+  /** End of a technique: fall if airborne, otherwise return to stance. */
+  endTech(u: Unit) {
+    if (u.c.pos.y > 0.08) {
+      this.set(u, 'jump', 'fall', 0.08);
+      u.vy = 0;
+    } else {
+      u.c.pos.y = 0;
+      this.idle(u, 0.1);
+    }
+  }
   gain(u: Unit, n: number) {
-    u.sc = clamp(u.sc + n, 0, 10);
+    if (u.awake > 0) n *= 0.5;
+    u.od = clamp(u.od + n, 0, 100);
   }
   dist(u = this.units[0], v = this.units[1]) {
     return Math.hypot(u.c.pos.x - v.c.pos.x, u.c.pos.z - v.c.pos.z);
   }
-  /** Hướng phím so với địch: tới, lui hay trung lập. */
+  speedMul(u: Unit) {
+    return (u.haste > 0 ? 1.22 : 1) * (u.awake > 0 ? 1.1 : 1);
+  }
+  private moveSpeed(u: Unit) {
+    return u.def.speed * (u.haste > 0 ? 1.5 : 1) * (u.mods.has('fric') ? 1.22 : 1) * (u.size.k < 0.8 ? 1.15 : 1) * (u.awake > 0 ? (u.def.id === 'shibu' ? 1.35 : 1.2) : 1);
+  }
   private lean(u: Unit): 'n' | 'f' | 'b' {
     const m = Math.hypot(u.mx, u.mz);
     if (m < 0.3) return 'n';
@@ -447,7 +648,7 @@ export class Fight implements Runner {
   }
 
   /* ================================================================ */
-  /* ĐIỀU KHIỂN                                                        */
+  /* STATE MACHINE                                                     */
   /* ================================================================ */
 
   private control(u: Unit, dt: number) {
@@ -458,13 +659,15 @@ export class Fight implements Runner {
       case 'idle':
         this.free(u, v, dt);
         break;
-      case 'dash': {
+      case 'step': {
         const k = u.t / 0.24;
-        if (u.landed || k < 1) {
+        if (k < 1) {
           const sp = (u.haste > 0 || u.mods.has('fric') ? 14 : 11.5) * (1 - k * 0.45);
           u.c.pos.x += u.kx * sp * dt;
           u.c.pos.z += u.kz * sp * dt;
+          if (Math.floor(u.t * 16) !== Math.floor((u.t - dt) * 16)) w.ghosts.spawn(u.a, u.def.rgb, 0.18);
         }
+        if (u.t > 0.08 && this.tryCommand(u, v)) break;
         if (u.t > 0.1 && this.peek(u, 'atk')) {
           u.kx = u.kz = 0;
           this.attack(u, v);
@@ -474,15 +677,29 @@ export class Fight implements Runner {
         }
         break;
       }
-      case 'lunge': {
-        u.c.faceTo(v.c.pos);
-        const d = this.dist();
-        const st = Math.min(Math.max(0, d - 1.1), 17 * dt);
-        u.c.pos.x += Math.sin(u.c.yaw) * st;
-        u.c.pos.z += Math.cos(u.c.yaw) * st;
-        if (d <= 1.35 || u.t > 0.38) this.swing(u, u.cur!);
+      case 'jump':
+        this.updateJump(u, v, dt);
         break;
-      }
+      case 'land':
+        if (this.tryCommand(u, v)) break;
+        if (u.t > 0.08 || (u.t > 0.03 && this.peek(u, 'atk'))) this.idle(u, 0.05);
+        break;
+      case 'ndash':
+        this.updateNdash(u, v, dt);
+        break;
+      case 'cdash':
+        this.updateCdash(u, v, dt);
+        break;
+      case 'charge':
+        this.updateCharge(u, v, dt);
+        break;
+      case 'awaken':
+        if (u.t > 0.95) this.endTech(u);
+        break;
+      case 'windup':
+        u.c.faceTo(v.c.pos, 0.4);
+        if (u.t >= 0.2) this.jutsuFire(u, v);
+        break;
       case 'atk':
         this.attacking(u, v);
         break;
@@ -499,54 +716,69 @@ export class Fight implements Runner {
       case 'air':
         this.airAttack(u, v, dt);
         break;
-      case 'fall':
-        u.vy -= 22 * dt;
-        u.c.pos.y += u.vy * dt;
-        if (u.c.pos.y <= 0) {
-          u.c.pos.y = 0;
-          w.fx.smoke(u.c.pos, 6, { spread: 1.8, size: 0.2, life: 0.5 });
-          this.idle(u, 0.1);
+      case 'grab':
+        this.updateGrab(u, v);
+        break;
+      case 'throw':
+        this.updateThrow(u, v);
+        break;
+      case 'thrown':
+        if (v.st !== 'throw') {
+          this.set(u, 'launch', 'launch', 0.05);
+          u.vy = 2;
         }
         break;
-      case 'skill': {
+      case 'shur':
+        this.updateShur(u, v, dt);
+        break;
+      case 'skill':
+      case 'tilt': {
         const r = u.run;
-        if (!r) return this.idle(u);
+        if (!r) return this.endTech(u);
         r.tick(u.t, u.t - dt);
-        if (u.st === 'skill' && u.t >= r.dur) this.idle(u, 0.12);
+        const st = u.st as St;
+        if ((st === 'skill' || st === 'tilt') && u.t >= r.dur) this.endTech(u);
         break;
       }
+      case 'counter':
+        if (u.t > 0.38) this.idle(u, 0.1);
+        break;
       case 'guard': {
-        const L2 = this.lean(u);
-        void L2;
         u.c.yaw += angDiff(u.c.yaw, Math.atan2(v.c.pos.x - u.c.pos.x, v.c.pos.z - u.c.pos.z)) * Math.min(1, dt * 14);
         if (this.take(u, 'sit')) this.sit(u);
-        else if (this.take(u, 'dash')) this.dash(u, v);
-        else if (u.t > 0.12 && this.peek(u, 'atk')) this.attack(u, v);
+        else if (this.peekCmd(u) === 'cdash') this.execute(u, v, 'cdash', false);
+        else if (this.peek(u, 'jump')) this.counterStance(u);
+        else if (this.take(u, 'dash')) this.step(u, v);
+        else if (this.tryCommand(u, v)) break;
+        else if (u.t > 0.04 && this.peek(u, 'atk')) this.grab(u, v);
         else if (!u.held.has('guard') && u.t > 0.1) this.idle(u, 0.08);
         break;
       }
       case 'gstun':
         if (u.t > 0.2) {
-          if (u.held.has('guard')) {
-            this.set(u, 'guard', 'block', 0.08);
-          } else this.idle(u, 0.08);
+          if (u.held.has('guard')) this.set(u, 'guard', 'block', 0.08);
+          else this.idle(u, 0.08);
         }
         break;
       case 'hurt':
         this.trySub(u, v);
-        if (u.st === 'hurt' && u.t > 0.36) this.idle(u, 0.08);
+        if (u.st === 'hurt' && u.t > u.stun) this.endTech(u);
         break;
       case 'launch':
       case 'wall':
         this.trySub(u, v);
+        if (u.st === 'launch') this.tryRebound(u);
         if (u.st === 'wall' && u.t > 0.58) {
           this.set(u, 'launch', 'launch', 0.05);
           u.vy = 0.5;
           u.fly = false;
         }
         break;
+      case 'rebound':
+        if (u.t > 0.28 && this.peek(u, 'atk') && u.c.pos.y > 0.4) this.airOpen(u, v);
+        break;
       case 'down':
-        if (u.t > 0.22 && (this.take(u, 'dash') || this.take(u, 'guard'))) {
+        if (u.t > 0.18 && (this.take(u, 'dash') || this.take(u, 'guard') || this.take(u, 'jump'))) {
           this.set(u, 'up', 'getup', 0.04, 1.6);
           u.inv = 0.55;
         } else if (u.t > (this.phase === 'warn' ? 1.1 : 0.62)) {
@@ -555,10 +787,10 @@ export class Fight implements Runner {
         }
         break;
       case 'up':
-        if (u.t > 0.42) this.idle(u, 0.1);
+        if (u.t > 0.4) this.idle(u, 0.1);
         break;
       case 'sit': {
-        const wake = u.t > 0.18 && this.phase === 'fight' && (this.peek(u, 'atk') || this.peek(u, 'dash') || this.peek(u, 'guard') || this.peek(u, 'k') || this.peek(u, 'l') || this.take(u, 'sit') || (u.t > 0.4 && Math.hypot(u.mx, u.mz) > 0.5));
+        const wake = u.t > 0.18 && this.phase === 'fight' && (this.peek(u, 'atk') || this.peek(u, 'dash') || this.peek(u, 'guard') || this.peek(u, 'jump') || this.peek(u, 'shur') || this.peek(u, 'chakra') || this.take(u, 'sit') || (u.t > 0.4 && Math.hypot(u.mx, u.mz) > 0.5));
         if (wake || (this.phase === 'warn' && u.t > 0.25 && this.take(u, 'sit'))) this.stand(u);
         break;
       }
@@ -571,43 +803,54 @@ export class Fight implements Runner {
 
   private free(u: Unit, v: Unit, dt: number) {
     if (this.take(u, 'sit')) return this.sit(u);
-    if (u.held.has('guard') && u.ban?.b !== 'guard') {
+    if (this.take(u, 'ult')) return void this.execute(u, v, 'ult', false);
+    if (this.tryCommand(u, v)) return;
+    const guarding = u.held.has('guard') && u.ban?.b !== 'guard';
+    if (guarding && this.peek(u, 'atk')) return this.grab(u, v);
+    if (guarding) {
       this.set(u, 'guard', 'block', 0.03);
       u.guardAt = 0;
       u.buf.guard = 0;
       return;
     }
-    if (this.take(u, 'dash')) return this.dash(u, v);
-    if (u.sc >= 10 && this.take(u, 'ult')) return castUlt(this, u, v);
-    if (u.cdK <= 0 && this.take(u, 'k')) return castSkill(this, u, v, 'k');
-    if (u.cdL <= 0 && this.take(u, 'l')) return castSkill(this, u, v, 'l');
+    if (this.take(u, 'jump')) {
+      if (u.jumpTap < 0.28) return this.ndash(u);
+      u.jumpTap = 0;
+      return this.jump(u, false);
+    }
+    if (this.take(u, 'dash')) return this.step(u, v);
+    if (this.take(u, 'tilt')) return this.useTilt(u, v);
+    if (this.take(u, 'shur')) return this.shuriken(u, v, false);
     if (this.peek(u, 'atk')) return this.attack(u, v);
-    if (u.ban?.b === 'atk' && (u.buf.atk ?? 0) > 0) this.take(u, 'atk');
+    if (u.held.has('chakra') && u.holdK > 0.24) return this.charge(u);
     const m = Math.hypot(u.mx, u.mz);
     const c = u.c;
-    const idle = IDLE[u.def.id];
     if (m > 0.2) {
       const yaw = Math.atan2(u.mx, u.mz);
       c.yaw += angDiff(c.yaw, yaw) * Math.min(1, dt * 15);
-      const sp = u.def.speed * (u.haste > 0 ? 1.5 : 1) * (u.mods.has('fric') ? 1.22 : 1) * (u.size.k < 0.8 ? 1.15 : 1) * Math.min(1, m) * dt;
+      const sp = this.moveSpeed(u) * Math.min(1, m) * dt;
       c.pos.x += Math.sin(c.yaw) * sp;
       c.pos.z += Math.cos(c.yaw) * sp;
-      c.play(u.def.id === 'sensei' ? 'glide' : 'run', { speed: u.haste > 0 ? 1.6 : 1.12 });
+      c.play(u.def.id === 'sensei' ? 'glide' : 'run', { speed: u.haste > 0 || u.awake > 0 ? 1.6 : 1.12 });
       if (Math.floor(u.t * 5) !== Math.floor((u.t - dt) * 5) && u.def.id !== 'sensei') {
         this.w.fx.smoke(c.pos, 1, { spread: 0.5, size: 0.12, life: 0.35, up: 0.4 });
         this.w.snd.foot();
       }
     } else {
-      c.play(idle, { fade: 0.12 });
+      c.play(IDLE[u.def.id], { fade: 0.12 });
       c.yaw += angDiff(c.yaw, Math.atan2(v.c.pos.x - c.pos.x, v.c.pos.z - c.pos.z)) * Math.min(1, dt * 11);
     }
   }
 
   reach(u: Unit) {
-    return (u.mods.has('ruler') ? 1.4 : 1) * Math.max(0.8, u.c.root.scale.x);
+    const awake = u.awake > 0 ? (u.def.id === 'shino' || u.def.id === 'fumi' || u.def.id === 'rei' ? 1.25 : 1.1) : 1;
+    return (u.mods.has('ruler') ? 1.4 : 1) * awake * Math.max(0.8, u.c.root.scale.x);
   }
 
-  dash(u: Unit, v: Unit) {
+  /* ---------- movement ---------- */
+
+  /** Ninja Move: a short side-step with invulnerability. */
+  private step(u: Unit, v: Unit) {
     const { w } = this;
     let x = u.mx;
     let z = u.mz;
@@ -621,7 +864,7 @@ export class Fight implements Runner {
       z /= m;
     }
     const f = this.lean(u);
-    this.set(u, 'dash', f === 'f' || m < 0.25 ? 'run' : 'dodge', 0.02, 1.7);
+    this.set(u, 'step', f === 'f' || m < 0.25 ? 'run' : 'dodge', 0.02, 1.7);
     u.kx = x;
     u.kz = z;
     u.inv = Math.max(u.inv, 0.19);
@@ -631,117 +874,529 @@ export class Fight implements Runner {
     w.fx.streaks(a.copy(u.c.pos).setY(0.9), 7, 6, [[1, 1, 1], u.def.rgb], b.set(-x, 0.05, -z));
   }
 
-  attack(u: Unit, v: Unit) {
-    u.buf.atk = 0;
-    const lean = this.lean(u);
-    u.chain = 0;
-    if (v.st === 'launch' && v.c.pos.y > 0.5 && this.dist() < 3.4 && lean !== 'b') return this.chase(u);
-    const kit = u.def.kit;
-    const at = lean === 'b' ? kit.crush : kit.string[0];
-    u.cur = at;
-    u.queue = null;
-    const d = this.dist();
-    if (lean !== 'b' && d > at.reach * this.reach(u) * 0.82 && d < 6.2 && v.st !== 'down') {
-      this.set(u, 'lunge', u.def.id === 'sensei' ? 'glide' : 'run', 0.03, 1.8);
-      u.c.setFace('angry');
-      if (!this.attract) this.w.lines(0.35);
-      this.w.snd.dash();
-      this.w.fx.smoke(u.c.pos, 4, { spread: 1.4, size: 0.18, life: 0.45 });
-      return;
+  private jump(u: Unit, second: boolean) {
+    const { w } = this;
+    this.set(u, 'jump', 'jump', 0.03);
+    u.vy = second ? 6.4 : 7.4;
+    if (!second) u.djump = false;
+    else w.fx.ring(u.c.pos, 0.9, 0.25);
+    w.snd.whoosh(1.5);
+    if (!second) w.fx.smoke(u.c.pos, 4, { spread: 1.3, size: 0.16, life: 0.4 });
+  }
+  private updateJump(u: Unit, v: Unit, dt: number) {
+    u.vy -= 19 * dt;
+    u.c.pos.y += u.vy * dt;
+    if (u.vy < 0 && u.c.clipName === 'jump') u.c.play('fall', { fade: 0.12 });
+    const m = Math.hypot(u.mx, u.mz);
+    if (m > 0.2) {
+      u.c.pos.x += (u.mx / m) * 4.6 * dt;
+      u.c.pos.z += (u.mz / m) * 4.6 * dt;
+      u.c.faceTo(b.set(u.c.pos.x + u.mx, 0, u.c.pos.z + u.mz), 0.15);
+    } else u.c.faceTo(v.c.pos, 0.2);
+    if (this.take(u, 'ult')) return void this.execute(u, v, 'ult', false);
+    if (this.tryCommand(u, v)) return;
+    if (this.peek(u, 'atk')) return this.airOpen(u, v);
+    if (this.take(u, 'shur')) return this.shuriken(u, v, false);
+    if (this.take(u, 'tilt')) return this.useTilt(u, v);
+    if (this.take(u, 'jump')) {
+      if (u.jumpTap < 0.28) return this.ndash(u);
+      u.jumpTap = 0;
+      if (!u.djump) {
+        u.djump = true;
+        return this.jump(u, true);
+      }
     }
-    this.swing(u, at);
+    if (this.take(u, 'dash')) return this.ndash(u);
+    if (u.c.pos.y <= 0 && u.vy < 0) {
+      u.c.pos.y = 0;
+      u.vy = 0;
+      this.set(u, 'land', 'land', 0.04);
+      this.w.fx.smoke(u.c.pos, 4, { spread: 1.6, size: 0.16, life: 0.4 });
+      this.w.snd.foot();
+    }
   }
 
+  /** Ninja Dash (double-tap jump): homing, deflects thrown tools. */
+  private ndash(u: Unit) {
+    const { w } = this;
+    const v = this.foe(u);
+    this.set(u, 'ndash', 'ndash', 0.03);
+    u.jumpTap = 9;
+    u.inv = Math.max(u.inv, 0.08);
+    u.c.faceTo(v.c.pos);
+    w.snd.dash();
+    w.fx.ring(u.c.pos.clone().setY(u.c.pos.y + 1), 0.9, 0.22, [1, 1, 1], false);
+    w.fx.smoke(u.c.pos, 5, { spread: 1.7, size: 0.18, life: 0.4 });
+  }
+  private updateNdash(u: Unit, v: Unit, dt: number) {
+    const { w } = this;
+    u.c.faceTo(v.c.pos, 0.35);
+    const d = this.dist(u, v);
+    const st = Math.min(Math.max(0, d - 1.0), 14.5 * dt);
+    u.c.pos.x += Math.sin(u.c.yaw) * st;
+    u.c.pos.z += Math.cos(u.c.yaw) * st;
+    u.c.pos.y += (v.c.pos.y - u.c.pos.y) * Math.min(1, dt * 7);
+    this.deflect(u);
+    if (Math.floor(u.t * 18) !== Math.floor((u.t - dt) * 18)) {
+      w.ghosts.spawn(u.a, u.def.rgb, 0.2);
+      w.fx.streaks(a.copy(u.c.pos).setY(u.c.pos.y + 0.9), 2, 3, [[1, 1, 1], u.def.rgb], b.set(-Math.sin(u.c.yaw), 0, -Math.cos(u.c.yaw)));
+    }
+    if (this.tryCommand(u, v)) return;
+    if (this.take(u, 'jump')) return this.jump(u, false);
+    if (this.peek(u, 'atk') && (d < 2.2 || u.t > 0.3)) {
+      if (u.c.pos.y > 0.4) this.airOpen(u, v);
+      else {
+        u.c.pos.y = 0;
+        this.attack(u, v);
+      }
+      return;
+    }
+    if (u.t > 0.45 || d < 1.05) this.endTech(u);
+  }
+
+  /** Chakra Dash (K → Space): crosses the whole room, swats projectiles, resets strings. */
+  private cdash(u: Unit) {
+    const { w } = this;
+    const v = this.foe(u);
+    this.set(u, 'cdash', 'cdash', 0.02);
+    u.charged = false;
+    u.c.faceTo(v.c.pos);
+    u.c.setFace('shout', true);
+    w.snd.suck(0.14);
+    w.snd.glint();
+    w.fx.ring(u.c.pos.clone().setY(u.c.pos.y + 1), 1.3, 0.28, u.def.rgb, false);
+    w.fx.flare(u.c.head(V()), 0.45, u.def.rgb);
+    if (!this.attract) w.lines(0.45, u.def.rgb, 0.36);
+  }
+  private updateCdash(u: Unit, v: Unit, dt: number) {
+    const { w } = this;
+    const start = u.charged ? 0.3 : 0.12;
+    if (u.t < start) {
+      u.c.faceTo(v.c.pos, 0.5);
+      if (!u.charged && u.t > 0.09 && u.held.has('jump') && u.od >= COST.charged) {
+        u.od -= COST.charged;
+        u.charged = true;
+        w.snd.heavy();
+        w.fx.flare(u.c.head(V()), 0.8, [1, 1, 1]);
+        w.fx.ring(u.c.pos, 2.2, 0.35, u.def.rgb);
+      }
+      return;
+    }
+    if (u.t - dt < start) {
+      w.snd.dash();
+      w.fx.burst(u.c.pos.clone().setY(u.c.pos.y + 1), 0.7, u.def.rgb, 0.12);
+    }
+    if (this.take(u, 'guard')) return this.endTech(u);
+    const speed = u.charged ? 27 : 20;
+    const d = this.dist(u, v);
+    u.c.faceTo(v.c.pos, u.charged ? 0.6 : 0.35);
+    const st = Math.min(Math.max(0, d - 0.85), speed * dt);
+    u.c.pos.x += Math.sin(u.c.yaw) * st;
+    u.c.pos.z += Math.cos(u.c.yaw) * st;
+    u.c.pos.y += clamp(v.c.pos.y - u.c.pos.y, -speed * 0.6 * dt, speed * 0.6 * dt);
+    this.deflect(u);
+    if (Math.floor(u.t * 30) !== Math.floor((u.t - dt) * 30)) {
+      w.ghosts.spawn(u.a, u.def.rgb, 0.24);
+      w.fx.streaks(a.copy(u.c.pos).setY(u.c.pos.y + rng.range(0.3, 1.4)), 3, 5, [[1, 1, 1], u.def.rgb, [0.08, 0.05, 0.1]], b.set(-Math.sin(u.c.yaw), 0, -Math.cos(u.c.yaw)));
+    }
+    if (d < 1.2 && Math.abs(v.c.pos.y - u.c.pos.y) < 1.5) return this.cdashHit(u, v);
+    if (u.t > start + 0.55) this.endTech(u);
+  }
+  private cdashHit(u: Unit, v: Unit) {
+    const k = u.charged;
+    const at: Atk = { clip: 'cdash', su: 0, rec: 0, dmg: k ? 58 : 36, stop: k ? 5 : 4, stun: k ? 40 : 30, kb: k ? 6 : 1.2, reach: 9, lvl: k ? 2 : 1, guard: k ? 34 : 14, uni: k ? 10 : 5, up: k ? 5.5 : undefined, wall: k };
+    this.land(u, v, at);
+    if (u.st === 'cdash') this.endTech(u);
+  }
+
+  private deflect(u: Unit) {
+    const { w } = this;
+    for (const e of this.ents) {
+      if (!e.proj || e.proj.owner === u.i || e.dead) continue;
+      if (e.proj.pos.distanceTo(a.copy(u.c.pos).setY(u.c.pos.y + 1)) > 1.45) continue;
+      e.dead = true;
+      w.snd.parry();
+      w.fx.burst(e.proj.pos, 0.55, [0.85, 0.95, 1]);
+      w.fx.streaks(e.proj.pos, 10, 8, [[1, 1, 1], u.def.rgb]);
+      w.fx.text('DEFLECT!', { at: e.proj.pos.clone().add(V(0, 0.45, 0)), size: 0.2, a: INK_WHITE[0], b: INK_BLUE[1], life: 0.45 });
+    }
+  }
+
+  /* ---------- overdrive & awakening ---------- */
+
+  private charge(u: Unit) {
+    this.set(u, 'charge', 'charge', 0.08);
+    u.c.setFace('shout');
+    this.w.snd.drone(0.7);
+  }
+  private updateCharge(u: Unit, v: Unit, dt: number) {
+    const { w } = this;
+    if (this.tryCommand(u, v)) return;
+    if (!u.held.has('chakra') || this.take(u, 'guard')) return this.idle(u, 0.08);
+    if (this.peek(u, 'atk') || this.peek(u, 'jump') || this.peek(u, 'dash') || this.peek(u, 'shur')) return this.idle(u, 0.05);
+    u.od = Math.min(100, u.od + dt * (u.mods.has('warm') ? 46 : 36));
+    if (Math.floor(u.t * 12) !== Math.floor((u.t - dt) * 12)) {
+      w.fx.streaks(a.copy(u.c.pos).add(b.set(rng.range(-0.45, 0.45), rng.range(0, 0.5), rng.range(-0.45, 0.45))), 2, 3, [u.def.rgb, [1, 1, 1]], V(0, 1, 0));
+      if (Math.floor(u.t * 3) !== Math.floor((u.t - dt) * 3)) w.fx.ring(u.c.pos, 1.3, 0.35, u.def.rgb);
+    }
+    if (!u.awakeUsed && u.hp <= u.max * AWAKE_AT && u.t > 0.8) this.awaken(u);
+  }
+  private awaken(u: Unit) {
+    const { w } = this;
+    u.awakeUsed = true;
+    u.awake = AWAKE_TIME;
+    u.od = Math.max(u.od, 70);
+    u.tapT = u.tap = 0;
+    this.set(u, 'awaken', 'awaken', 0.04);
+    u.inv = 1.1;
+    u.c.setFace('shout', true);
+    w.slow(0.25, 0.55);
+    w.snd.boom();
+    w.snd.gong();
+    w.zoom(0.2);
+    w.dir.shake(0.55);
+    if (!this.attract) w.lines(1, u.def.rgb, 0.24);
+    w.impact([2, 1], u.c.head(V()));
+    w.fx.ring(u.c.pos, 4, 0.55, u.def.rgb);
+    w.fx.cubesBurst(u.c.pos.clone().setY(0.2), 26, 6);
+    w.fx.smoke(u.c.pos, 18, { ring: true, spread: 5, size: 0.34, up: 1.2 });
+    w.fx.crack(u.c.pos, 1.4, 5);
+    w.room.fur.blast(u.c.pos, 3.4, 2.6, rng);
+    w.onBanner({ kind: 'title', name: u.def.awaken.name, sub: 'AWAKENING', col: u.def.col });
+    this.ents.push({ t: 0, life: 1.3, tick: () => undefined, end: () => w.onBanner(null) });
+    const v = this.foe(u);
+    if (this.dist() < 2.8 && !['down', 'up', 'ko', 'thrown'].includes(v.st) && v.inv <= 0) this.hurt(v, 24, { by: u, kb: 10, lvl: 1, stun: 0.42, stop: 4 });
+  }
+
+  /* ---------- offence ---------- */
+
+  attack(u: Unit, v: Unit) {
+    u.buf.atk = 0;
+    u.idx = 0;
+    u.route = 'n';
+    if (v.st === 'launch' && v.c.pos.y > 0.5 && this.dist(u, v) < 3.8) return this.chase(u);
+    this.swing(u, this.moveAt(u, 0));
+  }
+  private moveAt(u: Unit, i: number): Atk {
+    const m = u.def.moves;
+    return i < 2 ? m.open[i] : (u.route === 'u' ? m.u : u.route === 'd' ? m.d : m.n)[i - 2];
+  }
   private swing(u: Unit, at: Atk) {
     const v = this.foe(u);
     u.cur = at;
     u.queue = null;
-    if (this.dist() < 5) u.c.faceTo(v.c.pos);
-    const sp = u.haste > 0 ? 1.25 : 1;
+    const d = this.dist(u, v);
+    if (d < 5) u.c.faceTo(v.c.pos);
+    const sp = this.speedMul(u);
     this.set(u, 'atk', at.clip, 0.02, sp);
     u.c.setFace(at.lvl === 2 ? 'shout' : 'angry');
     this.w.snd.whoosh(at.lvl === 2 ? 0.7 : 1.1);
-    const near = this.dist() < 1.25 ? 0.25 : 1;
-    u.kx = Math.sin(u.c.yaw) * (at.step ?? 2.4) * near;
-    u.kz = Math.cos(u.c.yaw) * (at.step ?? 2.4) * near;
-    if (at === u.def.kit.crush) {
-      this.w.fx.flare(u.c.head(V()).add(a.set(0, 0.28, 0)), 0.34, [1, 0.35, 0.25]);
-      this.w.snd.glint();
-    }
+    let kv = at.step ?? 2.4;
+    if (d < 1.15) kv *= 0.15;
+    else if (d > 1.45 && d < 4.2) kv = Math.max(kv, (d - 1.2) * 9);
+    u.kx = Math.sin(u.c.yaw) * kv;
+    u.kz = Math.cos(u.c.yaw) * kv;
+    if (at.smear) u.c.stretch(at.smear, Math.max(0, at.su / 60 / sp - 0.05), 0.11);
+  }
+  private nextHit(u: Unit) {
+    const dir = u.queue ?? 'n';
+    u.idx++;
+    if (u.idx === 2) u.route = dir;
+    this.swing(u, this.moveAt(u, u.idx));
   }
 
   private attacking(u: Unit, v: Unit) {
     const at = u.cur!;
-    const kit = u.def.kit;
-    const sp = u.haste > 0 ? 1.25 : 1;
-    const t = u.t * sp;
+    const f = u.t * this.speedMul(u) * 60;
     if (this.take(u, 'sit')) return this.sit(u);
-    if (!u.hit && t >= at.at) {
+    if (!u.hit && f >= at.su) {
       u.hit = true;
       this.strike(u, v, at);
       if (u.st !== 'atk') return;
     }
-    if (u.t > 0.05 && (u.buf.atk ?? 0) > 0 && u.ban?.b !== 'atk') {
+    if (f > 2 && this.peek(u, 'atk') && u.tapT <= 0 && !u.held.has('chakra')) {
       u.buf.atk = 0;
-      u.queue = this.lean(u);
+      u.queue = this.dirOf(u);
     }
-    // Trúng rồi thì được huỷ sang chiêu, lướt, tuyệt kỹ.
-    if (u.landed && t > at.at + 0.05) {
-      if (u.sc >= 10 && this.take(u, 'ult')) return castUlt(this, u, v);
-      if (u.cdK <= 0 && this.take(u, 'k')) return castSkill(this, u, v, 'k');
-      if (u.cdL <= 0 && this.take(u, 'l')) return castSkill(this, u, v, 'l');
-      if (this.take(u, 'dash')) return this.dash(u, v);
+    const connected = u.landed || u.blockedHit;
+    if (u.hit && connected && f >= at.su + 2 && this.cancels(u, v)) return;
+    const last = u.idx >= 4;
+    if (last && u.route === 'u' && u.landed && v.st === 'launch' && (u.queue || this.peek(u, 'atk')) && f > at.su + 9) return this.chase(u);
+    if (u.queue && !last && f >= (connected ? at.su + 7 : at.rec - 5)) return this.nextHit(u);
+    if (f >= at.rec) this.endTech(u);
+  }
+
+  /** Cancel windows: jutsu/ultimate in the Golden Zone (hits 2–4); dash, jump and throw cancels on contact. */
+  private cancels(u: Unit, v: Unit): boolean {
+    const golden = u.idx >= 1 && u.idx <= 3;
+    const cmd = this.peekCmd(u);
+    if (cmd) {
+      if ((cmd === 'jutsu' || cmd === 'ult') && golden && u.landed) return this.execute(u, v, cmd, true);
+      if (cmd === 'cdash' && u.idx <= 3) return this.execute(u, v, cmd, true);
+      if (cmd === 'cshur' && golden) return this.execute(u, v, cmd, true);
+      return false;
     }
-    if (at === kit.launch && u.landed && v.st === 'launch' && (u.queue || this.peek(u, 'atk')) && t > at.at + 0.1) return this.chase(u);
-    if (t < at.end) return;
-    const inString = u.chain < kit.string.length && at === kit.string[u.chain];
-    if (u.queue && inString) {
-      if (u.queue === 'f' && u.chain >= 1) return this.swing(u, kit.launch);
-      if (u.queue === 'b' && u.chain >= 1) return this.swing(u, kit.crush);
-      if (u.chain + 1 < kit.string.length) {
-        u.chain++;
-        return this.swing(u, kit.string[u.chain]);
-      }
+    if (golden && u.landed && this.take(u, 'ult')) return this.execute(u, v, 'ult', true);
+    if (this.take(u, 'jump')) {
+      u.stats.cancels++;
+      this.jump(u, false);
+      return true;
     }
-    if (t > at.end + (at.lvl === 2 ? 0.1 : 0.05)) this.idle(u, 0.12);
+    if (golden && this.take(u, 'shur')) {
+      u.stats.cancels++;
+      u.cdS = 0;
+      this.shuriken(u, v, false);
+      return true;
+    }
+    if (golden && this.peek(u, 'tilt') && u.cdT <= 0) {
+      u.stats.cancels++;
+      this.useTilt(u, v);
+      return true;
+    }
+    if (this.take(u, 'dash')) {
+      u.stats.cancels++;
+      this.step(u, v);
+      return true;
+    }
+    return false;
   }
 
   private chase(u: Unit) {
     u.buf.atk = 0;
-    this.set(u, 'chase', 'spear', 0.02);
+    this.set(u, 'chase', 'ndash', 0.02);
     this.w.snd.dash();
     this.w.fx.ring(u.c.pos, 1.5, 0.3);
     this.w.fx.smoke(u.c.pos, 6, { spread: 2, size: 0.22, life: 0.5 });
     if (!this.attract) this.w.lines(0.5);
   }
+  private airOpen(u: Unit, v: Unit) {
+    u.buf.atk = 0;
+    if ((v.st === 'launch' || v.c.pos.y > 0.5) && this.dist(u, v) < 4) return this.chase(u);
+    this.airSwing(u, v, 0);
+    const d = this.dist(u, v);
+    if (d < 3.6 && d > 1.2) {
+      u.kx = Math.sin(u.c.yaw) * (d - 1.1) * 9;
+      u.kz = Math.cos(u.c.yaw) * (d - 1.1) * 9;
+    }
+  }
   private airSwing(u: Unit, v: Unit, n: number) {
-    const kit = u.def.kit;
-    u.chain = n;
-    u.cur = n < kit.air.length ? kit.air[n] : kit.airEnd;
+    u.idx = n;
+    u.cur = u.def.moves.air[n];
     u.queue = null;
-    this.set(u, 'air', u.cur.clip, 0.02);
+    this.set(u, 'air', u.cur.clip, 0.02, this.speedMul(u));
     u.c.faceTo(v.c.pos);
-    u.c.setFace(n >= kit.air.length ? 'shout' : 'angry');
+    u.c.setFace(n >= 3 ? 'shout' : 'angry');
     this.w.snd.whoosh(1.2);
   }
   private airAttack(u: Unit, v: Unit, dt: number) {
     const at = u.cur!;
-    const kit = u.def.kit;
-    const end = at === kit.airEnd;
-    if (this.take(u, 'atk')) u.queue = 'n';
+    const f = u.t * this.speedMul(u) * 60;
+    if (f > 2 && this.peek(u, 'atk') && u.tapT <= 0 && !u.held.has('chakra')) {
+      u.buf.atk = 0;
+      u.queue = 'n';
+    }
     u.c.pos.y = Math.max(0.9, u.c.pos.y - dt * 0.35);
-    if (!u.hit && u.t >= at.at) {
+    if (v.st === 'launch' && u.landed) v.vy = Math.max(v.vy, -0.6);
+    if (!u.hit && f >= at.su) {
       u.hit = true;
       this.strike(u, v, at);
       if (u.st !== 'air') return;
     }
-    if (u.t < at.end) return;
-    if (!end && u.landed && v.st === 'launch' && u.queue) return this.airSwing(u, v, u.chain + 1);
-    this.set(u, 'fall', end ? undefined : 'dodge', 0.06);
-    u.vy = 1;
+    const connected = u.landed || u.blockedHit;
+    if (u.hit && connected && f >= at.su + 2) {
+      const cmd = this.peekCmd(u);
+      if (cmd && (cmd === 'cdash' || (u.landed && u.idx >= 1 && u.idx <= 2 && cmd !== 'cshur'))) return void this.execute(u, v, cmd, true);
+      if (this.take(u, 'jump')) {
+        this.set(u, 'jump', 'fall', 0.05);
+        u.vy = 3.4;
+        return;
+      }
+      if (this.take(u, 'shur')) {
+        u.cdS = 0;
+        return this.shuriken(u, v, false);
+      }
+    }
+    if (u.queue && u.idx < 3 && f >= (connected ? at.su + 6 : at.rec - 3)) return this.airSwing(u, v, u.idx + 1);
+    if (f >= at.rec) {
+      this.set(u, 'jump', 'fall', 0.06);
+      u.vy = 1;
+    }
   }
 
-  /* ---------- trúng, đỡ, né ---------- */
+  /* ---------- grab ---------- */
+
+  private grab(u: Unit, v: Unit) {
+    u.buf.atk = 0;
+    if (u.cdG > 0) return;
+    this.set(u, 'grab', 'grabReach', 0.03);
+    u.c.faceTo(v.c.pos);
+    u.c.setFace('shout');
+    u.kx = Math.sin(u.c.yaw) * 5.5;
+    u.kz = Math.cos(u.c.yaw) * 5.5;
+    this.w.snd.whoosh(0.8);
+  }
+  private grabbable(v: Unit) {
+    return v.inv <= 0 && v.c.pos.y < 0.5 && !['down', 'up', 'ko', 'launch', 'wall', 'thrown', 'throw', 'rebound'].includes(v.st);
+  }
+  private updateGrab(u: Unit, v: Unit) {
+    if (!u.hit && u.t >= 0.17) {
+      u.hit = true;
+      if (this.dist(u, v) < 1.6 && this.grabbable(v)) return this.startThrow(u, v);
+    }
+    if (u.t > 0.5) {
+      u.cdG = 0.6;
+      this.idle(u, 0.12);
+    }
+  }
+  private startThrow(u: Unit, v: Unit) {
+    const { w } = this;
+    this.set(u, 'throw', 'lift', 0.05);
+    this.set(v, 'thrown', 'thrown', 0.05);
+    w.bubble.mesh.visible = false;
+    w.slip.removeFromParent();
+    v.vy = v.kx = v.kz = u.kx = u.kz = 0;
+    v.c.setFace('shock', true);
+    w.hitstop(5, v.c);
+    w.snd.heavy();
+    w.snd.slap();
+    w.fx.text(u.def.grab.name.toUpperCase() + '!', { at: u.c.head(V()).add(V(0, 0.5, 0)), size: 0.17, a: INK_WHITE[0], b: u.def.rgb, life: 0.9, yaw: 0 });
+    if (!this.attract) w.lines(0.6, u.def.rgb, 0.35);
+  }
+  private updateThrow(u: Unit, v: Unit) {
+    if (v.st !== 'thrown' && !u.landed) return this.idle(u, 0.1);
+    const fx = Math.sin(u.c.yaw);
+    const fz = Math.cos(u.c.yaw);
+    if (u.t < 0.34) {
+      const k = clamp(u.t / 0.3);
+      v.c.pos.set(u.c.pos.x + fx * 0.62, u.c.pos.y + k * 1.15, u.c.pos.z + fz * 0.62);
+      v.c.yaw = u.c.yaw + Math.PI;
+      v.t = 0;
+    } else if (!u.landed) {
+      if (u.c.clipName !== 'drive') {
+        u.c.play('drive', { fade: 0.02, restart: true });
+        this.w.snd.whoosh(0.5);
+      }
+      const k = clamp((u.t - 0.34) / 0.12);
+      v.c.pos.set(u.c.pos.x + fx * lerp(0.62, 1.15, k), lerp(1.15, 0, k * k), u.c.pos.z + fz * lerp(0.62, 1.15, k));
+      if (k >= 1) {
+        u.landed = true;
+        v.st = 'hurt';
+        v.t = 0;
+        grabImpact(this, u, v);
+      }
+    }
+    if (u.t > 0.8) this.idle(u, 0.12);
+  }
+  private release(thrower: Unit) {
+    const p = this.foe(thrower);
+    if (p.st === 'thrown') {
+      this.set(p, 'launch', 'launch', 0.05);
+      p.vy = 2.5;
+    }
+  }
+
+  /* ---------- tools ---------- */
+
+  private shuriken(u: Unit, v: Unit, big: boolean) {
+    if (u.cdS > 0 && !big) return;
+    u.cdS = big ? 0.9 : 0.42;
+    const air = u.c.pos.y > 0.15;
+    this.set(u, 'shur', 'wind', 0.02, 2.4);
+    u.big = big;
+    u.c.faceTo(v.c.pos);
+    u.vy = air ? 1.5 : 0;
+    this.w.snd.whoosh(1.4);
+    if (big) {
+      this.w.fx.flare(u.c.bone('haR', V()), 0.5, u.def.rgb);
+      this.w.snd.glint();
+    }
+  }
+  private updateShur(u: Unit, v: Unit, dt: number) {
+    if (!u.hit && u.t >= 0.1) {
+      u.hit = true;
+      u.c.play('throw', { fade: 0, restart: true, speed: 1.6 });
+      shoot(this, u, v, u.big);
+    }
+    if (u.c.pos.y > 0) {
+      u.vy -= 10 * dt;
+      u.c.pos.y = Math.max(0, u.c.pos.y + u.vy * dt);
+    }
+    if (u.hit && u.t > 0.14) {
+      if (this.tryCommand(u, v)) return;
+      if (this.peek(u, 'atk') && u.t > 0.16) {
+        if (u.c.pos.y > 0.4) return this.airOpen(u, v);
+        return this.attack(u, v);
+      }
+      if (this.take(u, 'jump')) return this.jump(u, false);
+    }
+    if (u.t > 0.3) this.endTech(u);
+  }
+
+  private useTilt(u: Unit, v: Unit) {
+    u.buf.tilt = 0;
+    if (u.cdT > 0) {
+      if (u.pad) this.tell(L('', `${u.def.tilt.name} is recharging`), u.i, 'info');
+      return;
+    }
+    u.cdT = u.def.tilt.cd;
+    castTilt(this, u, v);
+  }
+
+  /* ---------- ninjutsu ---------- */
+
+  private windup(u: Unit, v: Unit) {
+    const { w } = this;
+    const air = u.c.pos.y > 0.15;
+    this.set(u, 'windup', 'handsign', 0.02);
+    u.c.faceTo(v.c.pos);
+    u.c.setFace('angry');
+    w.snd.glint();
+    w.fx.ring(u.c.head(V()), 0.6, 0.22, u.def.rgb, false);
+    w.fx.flare(u.c.bone('haR', V()), 0.32, u.def.rgb);
+    u.vy = air ? 0.6 : 0;
+  }
+  /** Tap J = Ninjutsu A; keep holding J = the alternate Ninjutsu B. */
+  private jutsuFire(u: Unit, v: Unit) {
+    const alt = (!!u.pad && u.held.has('atk')) || u.aiAlt;
+    u.aiAlt = false;
+    const use = (alt && u.cdL <= 0) || u.cdK > 0 ? 'l' : 'k';
+    castSkill(this, u, v, use);
+  }
+
+  private counterStance(u: Unit) {
+    const { w } = this;
+    u.buf.jump = 0;
+    if (u.od < COST.counter) return;
+    u.od -= COST.counter;
+    this.set(u, 'counter', 'block', 0.02);
+    u.counterT = 0.24;
+    u.c.setFace('smug');
+    w.snd.glint();
+    w.fx.flare(u.c.head(V()).add(V(0, 0.2, 0)), 0.42, [0.8, 0.95, 1]);
+  }
+  private doCounter(v: Unit, u: Unit) {
+    const { w } = this;
+    v.counterT = 0;
+    v.stats.counters++;
+    v.inv = 0.6;
+    this.set(v, 'tilt', 'upper', 0.02);
+    v.run = { dur: 0.42, tick: () => undefined };
+    const p = v.c.head(V());
+    w.snd.parry();
+    w.slow(0.3, 0.45);
+    w.impact([2, 1], p);
+    w.fx.text('COUNTER!', { at: p.clone().add(V(0, 0.55, 0)), size: 0.52, a: INK_YELLOW[0], b: INK_RED[1], life: 0.95, grow: 0.3 });
+    w.fx.ring(p, 1.8, 0.3, [1, 0.95, 0.6], false);
+    this.hurt(u, 82, { by: v, up: 6.5, kb: 6, lvl: 2, stop: 5 });
+  }
+  private counterFx(v: Unit) {
+    const { w } = this;
+    w.snd.parry();
+    w.fx.text('COUNTER HIT!', { at: v.c.head(V()).add(V(0, 0.55, 0)), size: 0.34, a: INK_WHITE[0], b: INK_RED[1], life: 0.8, grow: 0.25 });
+    w.slow(0.4, 0.16);
+  }
+
+  /* ---------- hit resolution ---------- */
 
   strike(u: Unit, v: Unit, at: Atk) {
     const { w } = this;
@@ -751,13 +1406,13 @@ export class Fight implements Runner {
     if (at.slash) {
       const s = at.slash;
       const y = u.c.pos.y + (s.y ?? (at.lvl === 2 && !at.up ? 0.95 : 1.08)) * u.c.root.scale.y;
-      w.fx.slash(V(u.c.pos.x + f.x * 0.25, y, u.c.pos.z + f.z * 0.25), { yaw: u.c.yaw, r: (s.r ?? 1.18) * (at.reach / 2) * R, w: s.w ?? 0.3, from: s.from, arc: s.arc, roll: s.roll, col });
+      w.fx.slash(V(u.c.pos.x + f.x * 0.25, y, u.c.pos.z + f.z * 0.25), { yaw: u.c.yaw, r: (s.r ?? 1.18) * (at.reach / 2) * R, w: (s.w ?? 0.3) * (u.awake > 0 ? 1.35 : 1), from: s.from, arc: s.arc, roll: s.roll, col: u.awake > 0 ? u.def.rgb : col });
     } else w.fx.streaks(V(u.c.pos.x + f.x * 0.7, u.c.pos.y + 1.2, u.c.pos.z + f.z * 0.7), 8, 9, [[1, 1, 1], col], f);
     const slam = at.slam && u.st === 'atk';
     if (slam) {
       const p = V(u.c.pos.x + f.x * 1.1, 0, u.c.pos.z + f.z * 1.1);
       w.fx.ring(p, 1.9, 0.32);
-      w.fx.crack(p, 0.9, 2.6);
+      this.stage.scorch(p, 1);
       w.room.fur.blast(p, 2.4, 1.9, rng);
       w.dir.shake(0.2);
       if (u.def.fx === 'stamp') w.fx.ban(p, 0.62, 3.2);
@@ -768,27 +1423,27 @@ export class Fight implements Runner {
     const dy = Math.abs(d.y);
     d.y = 0;
     const l = d.length();
-    if (l > at.reach * R + 0.15 || dy > 1.7) return;
+    if (l > at.reach * R + 0.15 || dy > 1.75) return;
     if (l > 0.5 && d.normalize().dot(f) < (slam ? 0.1 : 0.3)) return;
     this.land(u, v, at);
   }
 
-  /** Đòn đã chạm: phân xử né, ngồi, đỡ, trúng. */
+  /** Contact: resolve dodge, counter, guard or hit. */
   land(u: Unit, v: Unit, at: Atk, src?: THREE.Vector3) {
     const { w } = this;
-    if (v.inv > 0 || ['down', 'up', 'ko'].includes(v.st) || this.show) return;
-    if (v.st === 'sit' && !at.slam) {
-      if (v.t < 0.24) {
-        this.perfect(v, L('Ngồi né!', 'Sit dodge!'));
-        w.slow(0.3, 0.4);
-        if (u.st === 'atk') {
-          this.set(u, 'hurt', 'hurt2', 0.05);
-          u.t = -0.25;
-        }
-        return;
+    if (v.inv > 0 || ['down', 'up', 'ko', 'thrown'].includes(v.st) || this.show) return;
+    if (v.counterT > 0) return this.doCounter(v, u);
+    if (v.st === 'sit' && !at.slam && v.t < 0.24) {
+      this.perfect(v, L('', 'Sit dodge!'));
+      w.slow(0.3, 0.4);
+      if (u.st === 'atk') {
+        this.set(u, 'hurt', 'hurt2', 0.05);
+        u.stun = 0.62;
       }
+      return;
     }
     if (v.st === 'guard' || v.st === 'gstun') return this.blocked(u, v, at);
+    const counterHit = v.st === 'cdash' || v.st === 'ndash' || v.st === 'grab' || v.st === 'windup' || v.st === 'shur' || (v.st === 'atk' && !v.hit) || (v.st === 'tilt' && !v.landed);
     u.landed = true;
     let dmg = at.dmg * (u.size.k > 1.1 ? 1.25 : u.size.k < 0.8 ? 0.8 : 1);
     const slept = v.ctrl?.k === 'sleep';
@@ -796,11 +1451,34 @@ export class Fight implements Runner {
     if (v.st === 'sit') dmg *= 0.6;
     if (v.st === 'ctrl') dmg *= (slept ? 2.2 : 1.2) * (u.mods.has('loud') ? 1.4 : 1);
     if (u.mods.has('sum') && (v.taken + 1) % 3 === 0) dmg *= 2;
-    this.gain(u, 0.3 + at.lvl * 0.08);
+    if (counterHit) {
+      dmg *= 1.25;
+      this.counterFx(v);
+    }
+    this.gain(u, 3.2 + at.lvl * 1.4);
     const big = at.lvl === 2 || u.crit || slept;
-    this.hurt(v, dmg, { by: u, kb: at.kb, up: at.up ?? (slept || (u.crit && at.lvl < 2) ? 6.4 : 0), wall: at.wall, stop: at.stop + (u.crit ? 4 : 0), lvl: big ? 2 : at.lvl, from: src ?? u.c.pos, pop: slept, slam: at === u.def.kit.airEnd });
+    let el = at.el;
+    if (u.awake > 0) {
+      if (u.def.id === 'shibu') el = 'fire';
+      if (u.def.id === 'rin') el = rng.pick(['fire', 'shock', 'slick'] as El[]);
+      if (u.def.id === 'fumi' && at.lvl === 2) this.stage.zone('slick', v.c.pos, 1.3, 5, u.i);
+    }
+    const awakeShot = u.awake > 0 && u.def.id === 'sensei' && at.lvl === 2 && u.st === 'atk';
+    this.hurt(v, dmg, {
+      by: u, kb: at.kb, up: at.up ?? (slept || (u.crit && at.lvl < 2) ? 6.4 : 0), wall: at.wall, stop: at.stop + (u.crit ? 2 : 0), lvl: big ? 2 : at.lvl,
+      stun: at.stun / 60 + (counterHit ? 0.15 : 0), from: src ?? u.c.pos, pop: slept, slam: at.slam && u.st === 'air', noRebound: at.noRebound, uni: at.uni, el,
+    });
+    if (u.awake > 0 && u.def.id === 'shino') this.geometryMark(v);
+    if (awakeShot) shoot(this, u, v, false);
     u.crit = false;
     this.unCrit(u);
+  }
+  private geometryMark(v: Unit) {
+    const p = v.c.pos;
+    const r = rng.range(0.6, 0.9);
+    const k = rng.range(0, 6);
+    const pts = [0, 1, 2, 3].map((i) => V(p.x + Math.cos(k + (i % 3) * 2.094) * r, 0, p.z + Math.sin(k + (i % 3) * 2.094) * r));
+    this.w.fx.chalkPath(pts, { dur: 0.12, life: 1.2, w: 0.035, col: [0.7, 0.86, 1] });
   }
   private unCrit(u: Unit) {
     u.c.u.uRimCol.value.copy(this.foe(u).crit ? this.w.teacher.c.u.uRimCol.value : this.foe(u).c.u.uRimCol.value);
@@ -808,28 +1486,28 @@ export class Fight implements Runner {
 
   private blocked(u: Unit, v: Unit, at: Atk) {
     const { w } = this;
-    const p = V((u.c.pos.x + v.c.pos.x) / 2, 1.25, (u.c.pos.z + v.c.pos.z) / 2);
+    const p = V((u.c.pos.x + v.c.pos.x) / 2, 1.25 + v.c.pos.y, (u.c.pos.z + v.c.pos.z) / 2);
     a.copy(v.c.pos).sub(u.c.pos).setY(0).normalize();
+    u.blockedHit = true;
     if (v.guardAt < 0.14) {
-      // Đỡ chuẩn: hất người đánh khựng lại.
       w.snd.parry();
-      w.hitstop(9, u.c);
+      w.hitstop(5, u.c);
       w.fx.flare(p, 0.8, [0.6, 0.95, 1]);
       w.fx.ring(p, 1.5, 0.3, [0.7, 0.95, 1], false);
       w.fx.streaks(p, 16, 9, [[1, 1, 1], [0.6, 0.9, 1]]);
       w.dir.punch(0.05);
-      this.gain(v, 0.8);
-      this.tell(L('Đỡ chuẩn!', 'Perfect guard!'), v.i, 'good');
-      if (u.st === 'atk') {
+      this.gain(v, 8);
+      this.tell(L('', 'Perfect guard!'), v.i, 'good');
+      if (u.st === 'atk' || u.st === 'cdash' || u.st === 'air') {
         this.set(u, 'hurt', 'hurt1', 0.03);
-        u.t = -0.18;
+        u.stun = 0.55;
         u.kx = -a.x * 4;
         u.kz = -a.z * 4;
       }
       this.set(v, 'guard', 'block', 0.05);
       return;
     }
-    v.guard -= at.crush ?? 11;
+    v.guard -= at.guard;
     v.kx = a.x * (2 + at.kb * 0.35);
     v.kz = a.z * (2 + at.kb * 0.35);
     v.hp = Math.max(1, v.hp - at.dmg * 0.06);
@@ -837,44 +1515,55 @@ export class Fight implements Runner {
     w.fx.streaks(p, 6, 6, [[1, 1, 1], [0.6, 0.85, 1]]);
     w.hitstop(3);
     w.snd.block();
-    u.landed = true;
     if (v.guard <= 0) {
       v.guard = 60;
       w.snd.crash();
-      w.hitstop(12, v.c);
+      w.hitstop(5, v.c);
       w.impact([2], p);
       w.dir.shake(0.3);
       w.fx.cubesBurst(p, 22, 5, [[0.7, 0.92, 1], [1, 1, 1]], 0.1);
-      w.fx.text('パリーン', { at: p.clone().add(V(0, 0.75, 0)), size: 0.42, a: INK_BLUE[0], b: INK_BLUE[1], life: 0.8 });
-      this.tell(L('Vỡ trận!', 'Guard crush!'), v.i, 'bad');
+      w.fx.text('SHATTER!', { at: p.clone().add(V(0, 0.75, 0)), size: 0.42, a: INK_BLUE[0], b: INK_BLUE[1], life: 0.8 });
+      this.tell(L('', 'Guard crush!'), v.i, 'bad');
       this.command(v, 'broken', 1.35, 'dizzy');
       return;
     }
     this.set(v, 'gstun', 'blockHit', 0.02);
   }
 
-  /** Mọi sát thương đều đi qua đây. */
-  hurt(v: Unit, dmg: number, o: { by?: Unit; kb?: number; up?: number; wall?: boolean; stop?: number; lvl?: 0 | 1 | 2; from?: THREE.Vector3; pop?: boolean; slam?: boolean; quiet?: boolean; keep?: boolean } = {}) {
+  /** Damage multipliers shared by hits and the finish-chance predictor. */
+  predict(v: Unit, dmg: number, by?: Unit, fresh = false) {
+    const scale = fresh ? 1 : Math.max(0.36, 1 - 0.055 * v.taken);
+    let k = scale * (v.mods.has('iron') ? 0.85 : 1) * (v.size.k < 0.8 ? 1.2 : 1) * (this.attract ? 0.55 : 1);
+    if (by && by.awake > 0) k *= 1.18;
+    if (by?.broken) k *= 1.2;
+    if (v.broken) k *= 1.2;
+    return Math.max(1, Math.round(dmg * k));
+  }
+
+  /** Every point of damage goes through here. */
+  hurt(v: Unit, dmg: number, o: HurtOpts = {}) {
     const { w } = this;
-    const { by, kb = 2, up = 0, wall = false, stop = 4, lvl = 0, from = this.foe(v).c.pos, pop = false, slam = false, quiet = false, keep = false } = o;
+    const { by, kb = 2, up = 0, wall = false, stop = 4, lvl = 0, from = this.foe(v).c.pos, pop = false, slam = false, quiet = false, keep = false, stun, uni, el, noRebound = false } = o;
     if (v.st === 'ko') return;
-    const scale = Math.max(0.36, 1 - 0.062 * v.taken);
-    dmg *= scale * (v.mods.has('iron') ? 0.85 : 1) * (v.size.k < 0.8 ? 1.2 : 1) * (this.attract ? 0.55 : 1);
-    dmg = Math.max(1, Math.round(dmg));
+    dmg = this.predict(v, dmg, by);
     v.hp -= dmg;
     v.taken++;
     v.takenDmg += dmg;
-    this.gain(v, 0.14);
+    this.gain(v, 2 + lvl);
     if (by) by.stats.dmg += dmg;
     if (v.hp <= 0 && v.mods.has('retake') && !v.revived) {
       v.revived = true;
       v.hp = 1;
-      this.tell(L('Thi lại!', 'Retake!'), v.i, 'good');
+      this.tell(L('', 'Retake!'), v.i, 'good');
       w.snd.perfect();
     }
     if (v.hp <= 0 && this.o.mode === 'train') v.hp = 1;
     if (v.hp <= 0 && this.attract) v.hp = v.max;
     const lethal = v.hp <= 0;
+    if (!v.broken) {
+      v.uni = Math.max(0, v.uni - (uni ?? (lvl === 2 ? 11 : lvl === 1 ? 6 : 3)));
+      if (v.uni <= 0 && !lethal) this.breakUniform(v);
+    }
     const at = v.c.pos.clone().setY(v.c.pos.y + 1.15 * v.c.root.scale.y);
     const dir = at.clone().sub(from).setY(0);
     if (dir.lengthSq() < 1e-4) dir.set(Math.sin(v.c.yaw + Math.PI), 0, Math.cos(v.c.yaw + Math.PI));
@@ -886,21 +1575,35 @@ export class Fight implements Runner {
     const bubble = v.ctrl?.k === 'sleep';
     if (bubble) w.bubble.mesh.visible = false;
     if (v.ctrl?.k === 'hop') w.slip.removeFromParent();
-    if (!quiet) this.hitFx(at, dir, by, lvl, lethal, pop);
+    if (!quiet) this.hitFx(at, dir, by, lvl, lethal, pop, el);
     if (pop) {
       w.snd.pop();
       w.fx.ring(at, 2, 0.34, [0.86, 0.96, 1], false);
-      w.fx.text('パァン', { at: at.clone().add(V(0, 0.7, 0)), size: 0.5, a: INK_PINK[0], b: INK_PINK[1], life: 0.8, grow: 0.2 });
+      w.fx.text('POP!', { at: at.clone().add(V(0, 0.7, 0)), size: 0.5, a: INK_PINK[0], b: INK_PINK[1], life: 0.8, grow: 0.2 });
     }
-    w.hitstop(Math.round(stop + (lethal ? 6 : 0)), v.c);
-    if (v.armor > 0 && !lethal && lvl < 2) return;
+    w.hitstop(Math.round(Math.min(stop, 5) + (lethal ? 3 : 0)), v.c);
+    if (v.st === 'throw') this.release(v);
+    const armored = v.armor > 0 || (v.awake > 0 && v.def.id === 'rei');
+    if (armored && !lethal && lvl < 2) return;
     if (keep && !lethal) return;
     v.c.faceTo(from);
     v.kx = dir.x * kb;
     v.kz = dir.z * kb;
     v.fly = false;
+    v.noRebound = noRebound;
+    v.tapT = v.tap = 0;
     if (lethal) return this.ko(v, dir);
-    const airborne = v.st === 'launch' || v.st === 'wall' || v.c.pos.y > 0.05;
+    let extra = 0;
+    if (el === 'fire') {
+      v.burn = 3;
+      this.stage.zone('fire', v.c.pos, 0.8, 2.6, by?.i ?? this.foe(v).i);
+    } else if (el === 'shock') {
+      extra = 0.3;
+      w.snd.snipe();
+      w.fx.flare(at, 0.9, [0.6, 0.9, 1]);
+      w.fx.text('ZAP!', { at: at.clone().add(V(0.3, 0.5, 0)), size: 0.3, a: INK_WHITE[0], b: INK_BLUE[1], life: 0.6 });
+    } else if (el === 'slick') this.stage.zone('slick', v.c.pos, 1, 4, by?.i ?? this.foe(v).i);
+    const airborne = v.st === 'launch' || v.st === 'wall' || v.st === 'rebound' || v.c.pos.y > 0.05;
     if (slam) {
       this.set(v, 'launch', 'launch', 0.02);
       v.vy = -17;
@@ -917,14 +1620,32 @@ export class Fight implements Runner {
     } else if (airborne) {
       this.set(v, 'launch', 'launch', 0.02);
       v.vy = Math.max(1.4, 3.4 - v.taken * 0.12);
-    } else this.set(v, 'hurt', rng.next() > 0.5 ? 'hurt1' : 'hurt2', 0.02);
+    } else {
+      this.set(v, 'hurt', rng.next() > 0.5 ? 'hurt1' : 'hurt2', 0.02);
+      v.stun = (stun ?? (lvl === 2 ? 0.55 : lvl === 1 ? 0.45 : 0.36)) + extra;
+    }
   }
 
-  private hitFx(at: THREE.Vector3, dir: THREE.Vector3, by: Unit | undefined, lvl: number, lethal: boolean, pop: boolean) {
+  private breakUniform(v: Unit) {
+    const { w } = this;
+    v.broken = true;
+    v.uni = 0;
+    v.c.u.uScuff.value = 1;
+    const p = v.c.pos.clone().setY(v.c.pos.y + 1.15);
+    w.snd.crash();
+    w.snd.paper();
+    w.fx.cubesBurst(p, 16, 4.5, [v.def.rgb, [0.95, 0.95, 0.92], [0.2, 0.18, 0.28]], 0.07);
+    w.fx.exams(p, 10, 4);
+    w.fx.text('UNIFORM VIOLATION!', { at: p.clone().add(V(0, 0.95, 0)), size: 0.3, a: INK_WHITE[0], b: INK_RED[1], life: 1.2, yaw: 0 });
+    w.dir.shake(0.3);
+    this.tell(L('', `${v.def.name}: uniform ruined! Attack up, defence down`), v.i, 'info');
+  }
+
+  private hitFx(at: THREE.Vector3, dir: THREE.Vector3, by: Unit | undefined, lvl: number, lethal: boolean, pop: boolean, el?: El) {
     const { w } = this;
     const { fx, snd } = w;
     const k = by?.def.fx ?? 'chalk';
-    const col = by?.def.rgb ?? [1, 0.82, 0.3];
+    const col: RGB = el === 'fire' ? [1, 0.55, 0.15] : (by?.def.rgb ?? [1, 0.82, 0.3]);
     const big = lvl === 2 || lethal;
     const p = at.clone().addScaledVector(dir, -0.12);
     fx.burst(p, big ? 1.05 : 0.62, big ? [1, 0.45, 0.28] : k === 'blade' ? [1, 0.82, 0.3] : col, big ? 0.2 : 0.14);
@@ -944,14 +1665,18 @@ export class Fight implements Runner {
       if (by?.crit || lethal || pop) w.impact(lethal ? [2, 1, 2] : [2, 1], at);
       w.dir.shake(0.28);
       w.dir.punch(0.06);
-    } else w.dir.shake(lvl ? 0.13 : 0.08);
+      w.dir.kick(dir.clone().multiplyScalar(0.28));
+    } else {
+      w.dir.shake(lvl ? 0.13 : 0.08);
+      w.dir.kick(dir.clone().multiplyScalar(lvl ? 0.12 : 0.06));
+    }
   }
 
-  /** Điểm danh hộ: tấm bìa các-tông in hình bạn thế chỗ, bạn hiện ra sau lưng địch. */
+  /** Proxy Attendance (substitution): a cardboard standee takes the hit, you reappear behind them. */
   private trySub(u: Unit, v: Unit) {
-    if ((u.buf.guard ?? 0) <= 0 || u.t > 0.4 || this.show) return;
+    if ((u.buf.guard ?? 0) <= 0 || this.show) return;
     if (u.subs < 1) {
-      if (u.pad) this.tell(L('Hết người điểm danh hộ', 'No one left to cover for you'), u.i, 'bad');
+      if (u.pad) this.tell(L('', 'No one left to cover for you'), u.i, 'bad');
       u.buf.guard = 0;
       return;
     }
@@ -963,7 +1688,7 @@ export class Fight implements Runner {
     const at = u.c.pos.clone();
     w.fx.decoy(w.portrait(u.a, 'full'), at, u.c.yaw, a.copy(at).sub(v.c.pos).setY(0).normalize().clone());
     w.fx.smoke(at.clone().setY(at.y + 0.3), 9, { spread: 3, size: 0.2, tone: 1, life: 0.55 });
-    w.fx.text('ポンッ', { at: at.clone().add(V(0, 1.9, 0)), size: 0.3, a: INK_WHITE[0], b: INK_WHITE[1], life: 0.55 });
+    w.fx.text('POOF!', { at: at.clone().add(V(0, 1.9, 0)), size: 0.3, a: INK_WHITE[0], b: INK_WHITE[1], life: 0.55 });
     w.snd.sub();
     const y = v.c.yaw;
     const px = clamp(v.c.pos.x - Math.sin(y) * 1.45, -ARENA.x + 0.4, ARENA.x - 0.4);
@@ -972,23 +1697,39 @@ export class Fight implements Runner {
     u.kx = u.kz = u.vy = 0;
     u.inv = 0.42;
     u.taken = 0;
+    u.burn = 0;
     this.idle(u, 0);
     u.c.faceTo(v.c.pos);
     w.fx.smoke(u.c.pos, 6, { spread: 1.8, size: 0.24, tone: 1, life: 0.5 });
-    if (['atk', 'air', 'chase', 'lunge'].includes(v.st)) {
+    if (v.st === 'atk' || v.st === 'air' || v.st === 'chase') {
       v.queue = null;
       v.buf.atk = 0;
       if (v.st !== 'atk') {
-        this.set(v, 'fall', 'dodge', 0.05);
+        this.set(v, 'jump', 'fall', 0.05);
         v.vy = 0;
-      } else v.t = Math.max(v.t, v.cur!.at + 0.02);
-      v.hit = true;
-      v.landed = false;
+      } else v.hit = true;
     }
-    this.tell(L('Điểm danh hộ!', 'Proxy attendance!'), u.i, 'info');
+    this.tell(L('', 'Proxy Attendance!'), u.i, 'info');
   }
 
-  /* ---------- ngồi học ngoan ---------- */
+  /** Rebound: tap jump mid-launch to flip and land safely (not after down-combo slams). */
+  private tryRebound(u: Unit) {
+    if (u.noRebound || u.t < 0.2 || u.c.pos.y < 0.2 || !this.take(u, 'jump')) return;
+    const { w } = this;
+    this.set(u, 'rebound', 'rebound', 0.02);
+    u.vy = 4;
+    u.kx *= 0.3;
+    u.kz *= 0.3;
+    u.fly = false;
+    u.inv = 0.5;
+    u.taken = 0;
+    u.stats.rebounds++;
+    w.snd.whoosh(1.5);
+    w.fx.ring(u.c.pos, 1, 0.3);
+    w.fx.text('REBOUND!', { at: u.c.head(V()).add(V(0, 0.5, 0)), size: 0.28, a: INK_WHITE[0], b: INK_BLUE[1], life: 0.7 });
+  }
+
+  /* ---------- sit (teacher rule) ---------- */
 
   sit(u: Unit) {
     const { w } = this;
@@ -1008,9 +1749,9 @@ export class Fight implements Runner {
       w.dir.shake(0.2);
       w.snd.heavy();
       const v = this.foe(u);
-      if (this.dist() < 2.4 && v.inv <= 0 && !['down', 'up', 'ko', 'sit'].includes(v.st)) this.hurt(v, 40, { by: u, up: 5.4, kb: 3, lvl: 1 });
+      if (this.dist() < 2.4 && v.inv <= 0 && !['down', 'up', 'ko', 'sit', 'thrown'].includes(v.st)) this.hurt(v, 40, { by: u, up: 5.4, kb: 3, lvl: 1 });
     }
-    if (this.phase === 'warn' && this.warnT < 0.4) this.perfect(u, L('Diễn sâu!', 'Oscar-worthy!'));
+    if (this.phase === 'warn' && this.warnT < 0.4) this.perfect(u, L('', 'Oscar-worthy!'));
   }
   private stand(u: Unit) {
     const { w } = this;
@@ -1023,7 +1764,7 @@ export class Fight implements Runner {
     const { w } = this;
     u.stats.perfect++;
     u.crit = true;
-    this.gain(u, u.mods.has('model') ? 3.5 : 1.5);
+    this.gain(u, u.mods.has('model') ? 35 : 15);
     if (u.mods.has('model')) u.hp = Math.min(u.max, u.hp + 90);
     w.snd.perfect();
     if (!this.attract) w.lines(0.7, [1, 0.94, 0.6]);
@@ -1032,7 +1773,7 @@ export class Fight implements Runner {
     this.tell(text, u.i, 'good');
   }
 
-  /* ---------- trạng thái bị khống chế ---------- */
+  /* ---------- crowd control states ---------- */
 
   command(v: Unit, k: Ctrl, dur: number, clip: ClipName, o: Partial<NonNullable<Unit['ctrl']>> = {}) {
     this.set(v, 'ctrl', clip, 0.04);
@@ -1040,12 +1781,12 @@ export class Fight implements Runner {
     v.kx = v.kz = 0;
     if (v.c.pos.y > 0) v.c.pos.y = 0;
     v.buf = {};
+    v.tapT = v.tap = 0;
   }
   private controlled(u: Unit, v: Unit, dt: number) {
     const { w } = this;
     const c = u.ctrl!;
-    // Bấm loạn xạ để thoát sớm.
-    for (const x of ['atk', 'dash', 'sit', 'guard', 'k', 'l'] as Btn[]) if ((u.buf[x] ?? 0) > 0) {
+    for (const x of ['atk', 'dash', 'sit', 'guard', 'jump', 'shur', 'chakra'] as Btn[]) if ((u.buf[x] ?? 0) > 0) {
       u.buf[x] = 0;
       c.dur -= c.k === 'point' || c.k === 'broken' ? 0.05 : 0.13;
     }
@@ -1077,7 +1818,7 @@ export class Fight implements Runner {
     if (c.k === 'jacks' && Math.floor(u.t / 0.46) !== Math.floor((u.t - dt) / 0.46)) w.snd.whistle(0.16);
     if (c.k === 'laugh' && Math.floor(u.t / 0.42) !== Math.floor((u.t - dt) / 0.42)) {
       w.snd.haha();
-      w.fx.text(rng.pick(['ハハ', 'ワハハ', 'HA']), { at: u.c.head(V()).add(V(rng.range(-0.4, 0.4), 0.34, 0)), size: 0.18, a: INK_YELLOW[0], b: INK_YELLOW[1], life: 0.5, rise: 0.5 });
+      w.fx.text(rng.pick(['HAHA', 'BWAHA', 'HA']), { at: u.c.head(V()).add(V(rng.range(-0.4, 0.4), 0.34, 0)), size: 0.18, a: INK_YELLOW[0], b: INK_YELLOW[1], life: 0.5, rise: 0.5 });
     }
     if (c.k === 'hop') {
       const m = Math.hypot(u.mx, u.mz);
@@ -1096,26 +1837,26 @@ export class Fight implements Runner {
     this.idle(u, 0.1);
     if (c.k === 'sleep') {
       u.c.setFace('shock');
-      w.fx.text('！？', { at: u.c.head(V()).add(V(0, 0.32, 0)), size: 0.26, life: 0.5, a: INK_WHITE[0], b: INK_BLUE[1] });
+      w.fx.text('!?', { at: u.c.head(V()).add(V(0, 0.32, 0)), size: 0.26, life: 0.5, a: INK_WHITE[0], b: INK_BLUE[1] });
     }
   }
 
   /* ================================================================ */
-  /* VẬT LÝ                                                            */
+  /* PHYSICS & STAGE                                                   */
   /* ================================================================ */
 
   private physics(u: Unit, dt: number) {
     const { w } = this;
     const c = u.c;
-    if (u.st !== 'dash') {
-      const air = u.st === 'launch' || u.st === 'ko';
+    if (!['step', 'ndash', 'cdash', 'thrown'].includes(u.st)) {
+      const air = u.st === 'launch' || u.st === 'ko' || u.st === 'rebound';
       const drag = Math.exp(-dt * (air ? 0.7 : 8.5));
       c.pos.x += u.kx * dt;
       c.pos.z += u.kz * dt;
       u.kx *= drag;
       u.kz *= drag;
     }
-    if (u.st === 'launch' || (u.st === 'ko' && c.pos.y > 0) || (u.st === 'ko' && u.vy > 0)) {
+    if (u.st === 'launch' || u.st === 'rebound' || (u.st === 'ko' && (c.pos.y > 0 || u.vy > 0))) {
       const g = this.foe(u).mods.has('grav') && !u.fly ? 9 : 15.5;
       u.vy -= g * dt;
       c.pos.y += u.vy * dt;
@@ -1125,7 +1866,7 @@ export class Fight implements Runner {
         w.fx.smoke(c.pos, hard ? 14 : 5, { spread: hard ? 5 : 2.2, size: hard ? 0.27 : 0.17, ring: hard, life: 0.75 });
         w.snd.thud(hard ? 1.2 : 0.6);
         if (hard) {
-          w.fx.crack(c.pos, 1.3, 3.2);
+          this.stage.scorch(c.pos, 1.35);
           w.fx.ring(c.pos, 2.6, 0.36);
           w.dir.shake(0.4);
           w.hitstop(5);
@@ -1137,8 +1878,16 @@ export class Fight implements Runner {
           u.kx *= 0.3;
           u.kz *= 0.3;
           c.play('down', { fade: 0.03 });
-        } else this.set(u, 'down', 'down', 0.03);
+        } else if (u.st === 'rebound') {
+          u.vy = 0;
+          this.set(u, 'land', 'land', 0.03);
+        } else {
+          this.set(u, 'down', 'down', 0.03);
+          if (hard && this.phase === 'fight') this.stage.coins(c.pos, 2);
+        }
       }
+    } else if (c.pos.y > 0 && ['skill', 'tilt', 'windup', 'awaken', 'charge', 'hurt', 'gstun', 'counter', 'guard', 'idle'].includes(u.st)) {
+      c.pos.y = Math.max(0, c.pos.y - dt * (u.st === 'hurt' || u.st === 'idle' ? 5 : 2.2));
     }
     const m = 0.35;
     const ox = c.pos.x;
@@ -1147,11 +1896,10 @@ export class Fight implements Runner {
     c.pos.z = clamp(oz, ARENA.z0 + m, ARENA.z1 - m);
     const sp = Math.hypot(u.kx, u.kz);
     if (u.st === 'launch' && u.fly && (ox !== c.pos.x || oz !== c.pos.z) && sp > 4) this.splat(u);
-    // chạy xuyên bàn trống thì bàn văng
-    if (Math.floor(w.now * 10) % 2 === 0 && (u.st === 'dash' || u.st === 'lunge' || u.st === 'launch') && c.pos.y < 1) w.room.fur.blast(c.pos, 1.3, 0.75, rng);
+    if (Math.floor(w.now * 10) % 2 === 0 && (u.st === 'ndash' || u.st === 'cdash' || u.st === 'step' || u.st === 'launch') && c.pos.y < 1) w.room.fur.blast(c.pos, 1.3, 0.75, rng);
   }
 
-  /** Dính tường. Tường chịu được một lần, lần sau là sang lớp bên cạnh. */
+  /** Wall splat. The wall survives once; the second time you go into the next classroom. */
   private splat(u: Unit) {
     const { w } = this;
     const by = this.foe(u);
@@ -1162,11 +1910,12 @@ export class Fight implements Runner {
     w.dir.shake(0.4);
     w.fx.smoke(at, 9, { spread: 3.4, size: 0.22, life: 0.7 });
     w.fx.cubesBurst(at, 18, 4.5, [[0.95, 0.9, 0.8], [0.8, 0.72, 0.62]]);
-    w.fx.text('ドガァッ', { at: at.clone().add(V(0, 0.9, 0)), size: 0.5, a: INK_RED[0], b: INK_RED[1], life: 0.7, grow: 0.2 });
+    w.fx.text('CRAAASH!', { at: at.clone().add(V(0, 0.9, 0)), size: 0.46, a: INK_RED[0], b: INK_RED[1], life: 0.7, grow: 0.2 });
+    this.stage.wallHit(side, at);
     this.wallHp--;
     if (this.wallHp <= 0 && this.phase === 'fight' && !this.attract && this.o.mode !== 'train' && u.hp > 60) return this.breakWall(u, by, side);
     w.impact([2], at);
-    w.hitstop(8, u.c);
+    w.hitstop(5, u.c);
     this.set(u, 'wall', 'wall', 0.03);
     u.fly = false;
     u.kx = u.kz = u.vy = 0;
@@ -1180,30 +1929,38 @@ export class Fight implements Runner {
     const next = MOOD_NEXT[this.w.room.mood];
     this.play(new WallShow(this.w, by, u, side, next), () => {
       this.wallHp = 2;
+      this.stage.clear();
       this.settle(by, u, [1.7, 0.5], [-1.2, -0.4]);
       this.hurt(u, 60, { by, quiet: true, stop: 0, keep: true });
       this.set(u, 'up', 'getup', 0);
       u.inv = 0.7;
-      this.gain(by, 1.5);
+      this.gain(by, 15);
       this.w.setBoard(rng.pick(['math', 'lit', 'chem', 'eng'] as const));
       this.w.writeP = 0.3;
-      this.tell(L('Sang lớp bên cạnh!', 'Wrong classroom!'), by.i, 'good');
+      this.tell(L('', 'Wrong classroom!'), by.i, 'good');
     });
   }
 
-  /** Đặt lại hai người sau phân cảnh. */
+  /** Reset both fighters after a cinematic. */
   settle(A: Unit, D: Unit, pa: [number, number], pd: [number, number], down = false) {
     const { w } = this;
+    w.domains.set(null);
+    w.ghosts.clear();
     for (const [u, p] of [[A, pa], [D, pd]] as const) {
       u.c.root.rotation.set(0, u.c.yaw, 0);
       u.a.root.visible = true;
       u.c.u.uDark.value = 0;
+      u.c.locked = false;
+      u.c.resetScale();
       u.kx = u.kz = u.vy = 0;
+      u.tapT = u.tap = 0;
+      u.buf = {};
       u.c.place(p[0], p[1], 0, 0);
       u.c.root.scale.setScalar(u.size.k);
       this.idle(u, 0);
       if (u.a.extra.flaskL) u.a.extra.flaskL.visible = true;
       if (u.a.extra.roll) u.a.extra.roll.visible = false;
+      if (u.a.extra.afro) u.a.extra.afro.visible = false;
     }
     A.c.faceTo(D.c.pos);
     D.c.faceTo(A.c.pos);
@@ -1224,7 +1981,7 @@ export class Fight implements Runner {
 
   private separate() {
     const [u, v] = this.units;
-    if ([u, v].some((x) => ['launch', 'down', 'wall', 'air', 'chase', 'ko', 'dash', 'fall'].includes(x.st) || x.ctrl?.k === 'point')) return;
+    if ([u, v].some((x) => ['launch', 'down', 'wall', 'air', 'chase', 'ko', 'ndash', 'cdash', 'jump', 'rebound', 'throw', 'thrown', 'step'].includes(x.st) || x.ctrl?.k === 'point')) return;
     const p = u.c.pos;
     const q = v.c.pos;
     const dx = q.x - p.x;
@@ -1238,19 +1995,19 @@ export class Fight implements Runner {
     q.z += dz * k;
   }
 
-  /** Nghiêng 30°: máy quay lăn, địch và bàn ghế trượt theo "xuống dốc". */
+  /** "Tilt 30°": the camera rolls, the foe and furniture slide downhill. */
   startTilt(by: Unit, dir: number) {
     this.tiltT = 2.3;
     this.tiltDir = dir;
     this.tiltOn = this.foe(by);
   }
-  private tilt(dt: number) {
+  private roomTilt(dt: number) {
     if (this.tiltT <= 0) return;
     this.tiltT -= dt;
     const u = this.tiltOn!;
     const e = this.w.dir.cam.matrixWorld.elements;
     const l = Math.hypot(e[0], e[2]) || 1;
-    if (!['down', 'up', 'ko', 'wall', 'launch'].includes(u.st)) {
+    if (!['down', 'up', 'ko', 'wall', 'launch', 'thrown'].includes(u.st)) {
       const f = 26 * dt * this.tiltDir;
       u.kx += (e[0] / l) * f;
       u.kz += (e[2] / l) * f;
@@ -1258,7 +2015,8 @@ export class Fight implements Runner {
       if (m >= 0.999 && Math.hypot(u.kx, u.kz) > 3.4) {
         this.tiltT = Math.min(this.tiltT, 0.4);
         this.hurt(u, 74, { by: this.foe(u), kb: 0, lvl: 2, stop: 9, wall: true });
-        if (u.st === 'launch') {
+        const st = u.st as St;
+        if (st === 'launch') {
           u.kx = (e[0] / l) * this.tiltDir * 6;
           u.kz = (e[2] / l) * this.tiltDir * 6;
         }
@@ -1268,10 +2026,9 @@ export class Fight implements Runner {
   }
 
   /* ================================================================ */
-  /* THẦY                                                              */
+  /* THE TEACHER                                                       */
   /* ================================================================ */
 
-  /** Bị chọc giận (bóng trúng đầu): quay lại sớm. */
   provoke() {
     if (this.phase === 'fight' && this.w.teacherOn) this.chalkT = 0;
   }
@@ -1282,7 +2039,7 @@ export class Fight implements Runner {
     if (this.phase === 'fight') {
       this.chalkT -= dt;
       if (this.chalkT > 0) return;
-      if (this.units.some((u) => u.st === 'chase' || u.st === 'air')) return;
+      if (this.units.some((u) => ['chase', 'air', 'throw', 'thrown', 'cdash', 'awaken'].includes(u.st))) return;
       this.phase = 'warn';
       this.looks++;
       this.warnDur = this.warnT = this.looks === 1 ? 1.65 : rng.range(1.05, 1.45);
@@ -1298,23 +2055,25 @@ export class Fight implements Runner {
     w.pipe.p.uDesat.value = Math.min(0.7, (1 - this.warnT / this.warnDur) * 0.9);
     if (Math.floor(this.warnT * 4) !== Math.floor((this.warnT + dt) * 4)) w.snd.clock();
     if (this.warnT > 0) return;
-    // Thỉnh thoảng thầy chỉ hắt xì rồi viết tiếp: ngồi sớm quá là hớ.
     if (this.looks > 1 && rng.next() < 0.2) {
       this.phase = 'fight';
       w.pipe.p.uDesat.value = 0;
       w.writing = true;
       w.teacher.c.play('write', { fade: 0.1 });
       w.snd.sneeze();
-      w.fx.text('ハクション', { at: w.teacher.c.head(V()).add(V(0, 0.5, 0.2)), size: 0.36, a: INK_WHITE[0], b: INK_BLUE[1], life: 1, grow: 0.3 });
-      this.chalkT = rng.range(7, 12);
+      w.fx.text('ACHOO!', { at: w.teacher.c.head(V()).add(V(0, 0.5, 0.2)), size: 0.36, a: INK_WHITE[0], b: INK_BLUE[1], life: 1, grow: 0.3 });
+      this.chalkT = rng.range(8, 13);
       w.snd.setMood('fight');
-      this.tell(L('Thầy chỉ hắt xì…', 'He just sneezed…'), -1, 'info');
+      this.tell(L('', 'He just sneezed…'), -1, 'info');
       return;
     }
     const seated = this.units.filter((u) => u.st === 'sit');
     const caught = this.units.filter((u) => u.st !== 'sit');
     const spot = this.units.map((u) => [u.c.pos.x, u.c.pos.z] as [number, number]);
     const [p, q] = this.units;
+    this.stage.clear();
+    this.ents.forEach((e) => e.end?.());
+    this.ents = [];
     this.play(new LookShow(w, seated, caught, this.looks > 1), () => {
       const back = () => {
         const near = Math.hypot(spot[0][0] - spot[1][0], spot[0][1] - spot[1][1]) < 1.6;
@@ -1323,7 +2082,7 @@ export class Fight implements Runner {
         this.settle(p, q, spot[0], s1);
         p.crit = crit[0];
         q.crit = crit[1];
-        this.chalkT = rng.range(11, 17);
+        this.chalkT = rng.range(12, 18);
       };
       if (!caught.length) return back();
       this.play(new ChalkShow(w, caught, seated), () => {
@@ -1335,15 +2094,15 @@ export class Fight implements Runner {
           if (u.hp <= dmg && this.o.mode !== 'train') u.hp = Math.max(1, Math.min(u.hp, 1));
           else this.hurt(u, dmg, { quiet: true, stop: 0, keep: true });
           this.set(u, 'down', 'down', 0);
-          u.sc = Math.max(0, u.sc - 1);
+          u.od = Math.max(0, u.od - 20);
         }
-        this.tell(caught.length > 1 ? L('Cả hai bị bắt quả tang!', 'Both caught red-handed!') : L('Bị bắt quả tang!', 'Caught red-handed!'), caught.length > 1 ? -1 : caught[0].i, 'bad');
+        this.tell(caught.length > 1 ? L('', 'Both caught red-handed!') : L('', 'Caught red-handed!'), caught.length > 1 ? -1 : caught[0].i, 'bad');
       });
     });
   }
 
   /* ================================================================ */
-  /* KIỂM TRA ĐỘT XUẤT                                                  */
+  /* POP QUIZ                                                          */
   /* ================================================================ */
 
   startQuiz(by: Unit) {
@@ -1370,6 +2129,7 @@ export class Fight implements Runner {
     const v = this.units[Q.side];
     const by = this.foe(v);
     this.camera(false);
+    void dt;
     if (Q.res === null) {
       if (Math.floor(Q.t * 2) !== Math.floor((Q.t - real) * 2)) w.snd.clock();
       let pick = -1;
@@ -1391,7 +2151,7 @@ export class Fight implements Runner {
       w.pipe.p.uDesat.value = 0;
       w.snd.setMood('boss');
       if (Q.res) {
-        this.gain(v, 2);
+        this.gain(v, 20);
         this.idle(v);
         this.command(by, 'broken', 1.7, 'dizzy');
         by.c.setFace('shock', true);
@@ -1402,7 +2162,7 @@ export class Fight implements Runner {
       }
     }
   }
-  /** pick: 0 lên, 1 trái, 2 xuống, 3 phải. Giao diện cũng gọi được khi bấm chuột. */
+  /** pick: 0 up, 1 left, 2 down, 3 right. */
   answer(pick: number) {
     const Q = this.quiz;
     if (!Q || Q.res !== null) return;
@@ -1418,7 +2178,7 @@ export class Fight implements Runner {
   }
 
   /* ================================================================ */
-  /* KẾT THÚC                                                          */
+  /* KO, CARDS                                                         */
   /* ================================================================ */
 
   private ko(v: Unit, dir: THREE.Vector3) {
@@ -1431,6 +2191,7 @@ export class Fight implements Runner {
     v.vy = 6.4;
     v.kx = dir.x * 7;
     v.kz = dir.z * 7;
+    v.burn = 0;
     w.slow(0.22, 0.95);
     w.snd.setMood('off');
     w.snd.boom();
@@ -1443,6 +2204,8 @@ export class Fight implements Runner {
     w.pipe.p.uDesat.value = 0;
     const f = this.foe(v);
     f.stats.best = Math.max(f.stats.best, v.taken);
+    f.awake = 0;
+    v.awake = 0;
     this.push();
   }
   private timeUp() {
@@ -1457,18 +2220,18 @@ export class Fight implements Runner {
     this.set(l, 'ko', 'nod', 0.1);
     l.c.setFace('sad', true);
     w.snd.setMood('off');
-    this.say(L('Hết giờ!', "Time's up!"), L('Nộp bài', 'Pens down'));
+    this.say(L('', "TIME'S UP!"), L('', 'Pens down'));
   }
   private koControl(u: Unit, dt: number) {
     if (u.st === 'sit') this.stand(u);
     if (u === this.koL) return;
-    if (u.st === 'air' || u.st === 'chase' || u.st === 'fall' || u.c.pos.y > 0) {
-      u.st = 'fall';
+    if (u.c.pos.y > 0) {
       u.vy -= 18 * dt;
       u.c.pos.y = Math.max(0, u.c.pos.y + u.vy * dt);
       return;
     }
     if (this.koT > 1.1 && u.c.clipName !== this.winClip(u)) {
+      u.st = 'idle';
       u.c.play(this.winClip(u), { fade: 0.14 });
       u.c.setFace(u.def.id === 'rin' || u.def.id === 'shibu' ? 'joy' : 'smug');
       if (u.a.book) u.a.book.visible = u.def.id === 'fumi';
@@ -1480,7 +2243,7 @@ export class Fight implements Runner {
   private koPhase(real: number) {
     const was = this.koT;
     this.koT += real;
-    if (was < 0.85 && this.koT >= 0.85 && this.clock > 0) this.say(L('Trượt môn!', 'You failed!'), this.koL!.def.name);
+    if (was < 0.85 && this.koT >= 0.85 && this.clock > 0) this.say(L('', 'FLUNKED!'), this.koL!.def.name);
     if (this.koT < 3.1) return;
     const win = this.foe(this.koL!);
     win.wins++;
@@ -1492,7 +2255,6 @@ export class Fight implements Runner {
       this.push();
       return;
     }
-    // Người thua được chọn một "hiểu lầm" để lật kèo.
     this.phase = 'card';
     this.picker = this.koL!.i;
     this.cards = deal(this.koL!.mods);
@@ -1518,7 +2280,7 @@ export class Fight implements Runner {
   }
 
   /* ================================================================ */
-  /* MÁY QUAY                                                          */
+  /* CAMERA                                                            */
   /* ================================================================ */
 
   private camera(hard: boolean) {
@@ -1534,6 +2296,7 @@ export class Fight implements Runner {
     const top = Math.max(P.y, Q.y);
     const solo = this.o.cam ? this.o.cam === 'solo' : !!p.pad && !q.pad;
     const roll = this.tiltT > 0 ? -this.tiltDir * 26 * clamp(this.tiltT / 0.35) * clamp((2.3 - this.tiltT) / 0.22) : 0;
+    const rush = p.st === 'cdash' || q.st === 'cdash';
     if (this.phase === 'ko' || this.phase === 'over' || this.phase === 'card') {
       const T = this.phase === 'ko' && this.koT < 1.3 ? this.koL! : this.foe(this.koL ?? q);
       const lose = T === this.koL;
@@ -1548,16 +2311,14 @@ export class Fight implements Runner {
       return;
     }
     if (solo) {
-      if (d > 0.5) this.camA += angDiff(this.camA, want) * (hard ? 1 : 1 - Math.exp(-(p.st === 'dash' ? 1.6 : 3.4) * (1 / 60)));
+      if (d > 0.5) this.camA += angDiff(this.camA, want) * (hard ? 1 : 1 - Math.exp(-(p.st === 'step' || p.st === 'cdash' || p.st === 'ndash' ? 1.6 : 3.4) * (1 / 60)));
       const melee = Math.min(1, q.taken / 5);
       const back = 2.95 + d * 0.3 - melee * 0.3;
-      // Áp sát thì máy trượt sang ngang để hai người không che nhau.
       const cA = this.camA + lerp(1.02, 0.4, clamp((d - 0.9) / 3.4));
-      s.p.set(P.x - Math.sin(cA) * back, 1.58 + d * 0.07 - melee * 0.3 + top * 0.28, P.z - Math.cos(cA) * back);
+      s.p.set(P.x - Math.sin(cA) * back, 1.58 + d * 0.07 - melee * 0.3 + top * 0.4, P.z - Math.cos(cA) * back);
       s.l.set(lerp(P.x, Q.x, 0.45), 1.02 + top * 0.55, lerp(P.z, Q.z, 0.45));
-      s.fov = 47 - melee * 3;
+      s.fov = 47 - melee * 3 + (rush ? 10 : 0);
     } else {
-      // Hai người hoặc tự diễn: máy đứng ngang, luôn thấy cả hai.
       this.orbit += this.attract ? 0.0022 : 0;
       const n1 = want + Math.PI / 2;
       const n2 = want - Math.PI / 2;
@@ -1567,17 +2328,15 @@ export class Fight implements Runner {
       const r = 3.5 + d * 0.78;
       const mx = (P.x + Q.x) / 2;
       const mz = (P.z + Q.z) / 2;
-      s.p.set(mx + Math.sin(y) * r, 1.42 + d * 0.07 + top * 0.3, mz + Math.cos(y) * r);
+      s.p.set(mx + Math.sin(y) * r, 1.42 + d * 0.07 + top * 0.45, mz + Math.cos(y) * r);
       s.l.set(mx, 1 + top * 0.5, mz);
-      s.fov = 42;
+      s.fov = 42 + (rush ? 7 : 0);
     }
     s.p.y = Math.min(s.p.y, ROOM.h - 0.3);
     s.roll = roll;
     if (this.tiltT > 0) s.fov += 8;
     const n = solo ? P : a.copy(P).add(Q).multiplyScalar(0.5);
     G.uFadeZ.value = Math.max(0, Math.hypot(s.p.x - n.x, s.p.z - n.z) - (solo ? 0.85 : 1.1 + d * 0.35));
-    void this.camSide;
-    void DEG;
   }
 
   /* ================================================================ */
@@ -1590,15 +2349,22 @@ export class Fight implements Runner {
     const side = (u: Unit): SideHud => {
       const v = this.foe(u);
       return {
-        id: u.def.id, alt: u.a !== this.w.actor(u.def.id, u.i as 0 | 1), hp: Math.max(0, u.hp), max: u.max, sc: u.sc, subs: u.subs, guard: u.guard, k: clamp(1 - u.cdK / u.def.k.cd), l: clamp(1 - u.cdL / u.def.l.cd),
-        ban: u.ban?.b ?? null, crit: u.crit, wins: u.wins, combo: v.taken, comboDmg: v.takenDmg, mods: [...u.mods], ctrl: u.ctrl?.k ?? null, mash: !!u.pad && u.st === 'ctrl' && u.ctrl!.k !== 'broken',
+        id: u.def.id, alt: u.a !== this.w.actor(u.def.id, u.i as 0 | 1), hp: Math.max(0, u.hp), max: u.max, od: u.od, subs: u.subs, guard: u.guard, uni: u.uni, broken: u.broken,
+        awake: clamp(u.awake / AWAKE_TIME), awakeReady: !u.awakeUsed && u.hp > 0 && u.hp <= u.max * AWAKE_AT, awakeUsed: u.awakeUsed,
+        k: clamp(1 - u.cdK / u.def.k.cd), l: clamp(1 - u.cdL / u.def.l.cd), shur: clamp(1 - u.cdS / 0.42), tilt: clamp(1 - u.cdT / u.def.tilt.cd),
+        ban: u.ban?.b ?? null, crit: u.crit, wins: u.wins, combo: v.taken, comboDmg: v.takenDmg,
+        route: u.st === 'atk' && u.idx >= 2 ? u.def.routes[u.route === 'n' ? 0 : u.route === 'u' ? 1 : 2] : '',
+        armed: u.tapT > 0 ? Math.min(2, u.tap) : 0,
+        ultKill: u.od >= COST.ult && this.phase === 'fight' && this.o.mode !== 'train' && this.predict(v, ULT_DMG, u, true) >= v.hp,
+        burn: u.burn > 0, mods: [...u.mods], ctrl: u.ctrl?.k ?? null, mash: !!u.pad && u.st === 'ctrl' && u.ctrl!.k !== 'broken',
       };
     };
     return {
       phase: this.phase, side: [side(this.units[0]), side(this.units[1])], clock: this.clock, round: this.round,
       teacher: !this.w.teacherOn ? 'none' : this.phase === 'warn' ? 'stop' : this.show && !this.w.writing ? 'look' : 'write',
       warn: this.phase === 'warn' ? clamp(this.warnT / this.warnDur) : 0, sat: [this.units[0].st === 'sit', this.units[1].st === 'sit'], human: [!!this.units[0].pad, !!this.units[1].pad],
-      toast: this.toast, cards: this.cards, picker: this.picker, quiz: this.quiz ? { ...this.quiz } : null, winner: this.winner, stats: [{ ...this.units[0].stats }, { ...this.units[1].stats }], banner: this.banner, train: this.o.mode === 'train',
+      toast: this.toast, cards: this.cards, picker: this.picker, quiz: this.quiz ? { ...this.quiz } : null, winner: this.winner, stats: [{ ...this.units[0].stats }, { ...this.units[1].stats }],
+      banner: this.banner, finish: this.finish, train: this.o.mode === 'train',
     };
   }
 
@@ -1606,6 +2372,7 @@ export class Fight implements Runner {
     this.ents.forEach((e) => e.end?.());
     this.ents = [];
     this.show = null;
+    this.stage.clear();
     this.w.clearLens();
     this.w.reset();
   }

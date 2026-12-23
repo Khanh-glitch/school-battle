@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { L, setLang, tr, useLang } from '../i18n';
+import { useEffect, useRef, useState } from 'react';
+import { L, tr } from '../i18n';
 import { cardOf, type Card } from '../game/cards';
 import { ROSTER, type FighterId } from '../game/cast';
 import type { MoodId } from '../game/classroom';
@@ -31,13 +31,12 @@ export function Logo() {
 }
 
 export function Title({ game, go }: { game: Game; go: (m: ModeId | 'blueprint' | 'lab' | 'settings') => void }) {
-  const lang = useLang();
   const items: [ModeId | 'blueprint' | 'lab' | 'settings', string, string][] = [
     ['arcade', L('Thời khoá biểu', 'Timetable'), L('6 ngày, 6 đối thủ, mỗi ngày nhớ sai một thứ', '6 days, 6 rivals, one misconception per day')],
     ['vs', L('Đấu với máy', 'Versus CPU'), L('Chọn đối thủ, học lực và tiết học', 'Pick rival, grade level and time of day')],
     ['duo', L('Hai người một máy', 'Two players'), L('Bàn phím + tay cầm, hoặc chung bàn phím', 'Keyboard + gamepad, or shared keyboard')],
-    ['train', L('Tự học', 'Study hall'), L('Thử tuyệt kỹ của từng môn với điểm đầy', 'Try every subject’s ultimate with full score')],
-    ['blueprint', L('Bản thiết kế', 'Blueprint'), L('Concept, combat, art/tech, chọn engine', 'Concept, combat, art/tech, engine choice (Vietnamese)')],
+    ['train', L('Tự học', 'Study hall'), L('', 'Endless Overdrive: drill combos, cancels and ultimates')],
+    ['blueprint', L('Bản thiết kế', 'Blueprint'), L('', 'Design dossier: combat, cinematics, roadmap (Vietnamese)')],
     ['lab', L('Phòng kỹ thuật', 'Shader lab'), L('Bật tắt từng lớp dựng hình', 'Toggle each rendering layer')],
   ];
   const nav = useNav({ n: items.length, snd: game, pick: (i) => go(items[i][0]) });
@@ -59,7 +58,6 @@ export function Title({ game, go }: { game: Game; go: (m: ModeId | 'blueprint' |
           ))}
         </ol>
         <div className="title-foot">
-          <button type="button" className="plain" onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}>{lang === 'vi' ? 'English' : 'Tiếng Việt'}</button>
           <button type="button" className="plain" onClick={() => go('settings')}>{L('Cài đặt', 'Settings')}</button>
         </div>
       </div>
@@ -82,9 +80,11 @@ function Info({ id, right }: { id: FighterId; right?: boolean }) {
       <p className="info-sub">{tr(f.subj)}. {tr(f.tag)}.</p>
       <dl className="stats">{S.map((n, i) => <div key={n}><dt>{n}</dt><dd>{[1, 2, 3, 4, 5].map((k) => <i key={k} className={cx(k <= f.stats[i] && 'on')} />)}</dd></div>)}</dl>
       <ul className="moves">
-        <li><Key>K</Key><div><b>{tr(f.k.name)}</b><small>{tr(f.k.desc)}</small></div></li>
-        <li><Key>L</Key><div><b>{tr(f.l.name)}</b><small>{tr(f.l.desc)}</small></div></li>
-        <li><Key>I</Key><div><b>{tr(f.u.name)}</b><small>{tr(f.u.desc)}</small></div></li>
+        <li><span className="keys"><Key>K</Key><Key>J</Key></span><div><b>{tr(f.k.name)}</b><small>{tr(f.k.desc)}</small></div></li>
+        <li><span className="keys"><Key>K</Key><Key>J</Key> hold</span><div><b>{tr(f.l.name)}</b><small>{tr(f.l.desc)}</small></div></li>
+        <li><span className="keys"><Key>K</Key><Key>K</Key><Key>J</Key></span><div><b>{tr(f.u.name)}</b><small>{tr(f.u.desc)}</small></div></li>
+        <li><span className="keys"><Key>H</Key></span><div><b>{f.tilt.name}</b><small>{f.tilt.desc}</small></div></li>
+        <li><span className="keys">AWAKEN</span><div><b>{f.awaken.name}</b><small>{f.awaken.desc}</small></div></li>
       </ul>
     </div>
   );
@@ -305,15 +305,22 @@ export function Pause({ game, id, resume, quit, restart }: { game: Game; id: Fig
   const nav = useNav({ n: 3, snd: game, pick: (i) => items[i][1](), back: resume });
   const f = FIGHTERS[id];
   const rows: [React.ReactNode, string][] = [
-    [<><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key></>, L('Di chuyển', 'Move')],
-    [<Key>J</Key>, L('Đánh. Bấm liên tiếp để ra chuỗi', 'Attack. Tap repeatedly for a string')],
-    [<><Key>W</Key>+<Key>J</Key></>, L('Trong chuỗi: hất tung, bấm J tiếp để đuổi theo trên không', 'Mid-string: launch, then J to chase into the air')],
-    [<><Key>S</Key>+<Key>J</Key></>, L('Đòn phá thủ, đẩy văng vào tường', 'Guard break, sends the foe into a wall')],
-    [<><Key>K</Key><Key>L</Key></>, `${tr(f.k.name)}, ${tr(f.l.name)}`],
-    [<Key>I</Key>, `${tr(f.u.name)} (${L('cần 10 điểm', 'needs 10 points')})`],
-    [<Key>U</Key>, L('Giữ để đỡ. Bấm đúng lúc trúng đòn: đỡ chuẩn. Bấm khi đang ăn đòn: điểm danh hộ', 'Hold to guard. Tap on impact: perfect guard. Tap while being hit: proxy attendance')],
-    [<><Key>O</Key>/<Key>Shift</Key></>, L('Lướt, có bất tử ngắn', 'Dash with brief invincibility')],
-    [<Key wide>{L('Cách', 'Space')}</Key>, L('Ngồi học ngoan khi phấn ngừng. Ngồi sát giờ hoặc né đòn được chí mạng', 'Sit when the chalk stops. Last-second or dodge sits grant a crit')],
+    [<><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key></>, 'Move. While comboing, W / S picks the Up / Down route'],
+    [<Key>J</Key>, `5-hit string “${f.routes[0]}”. Hits 2–4 are the Golden Zone`],
+    [<><Key>W</Key>+<Key>J</Key></>, `“${f.routes[1]}”: launcher, press J to chase into a 4-hit air combo`],
+    [<><Key>S</Key>+<Key>J</Key></>, `“${f.routes[2]}”: a slam that cannot be rebounded`],
+    [<><Key>K</Key><Key>J</Key></>, `${tr(f.k.name)} (25 OD). Keep holding J for ${tr(f.l.name)}`],
+    [<><Key>K</Key><Key>K</Key><Key>J</Key></>, `Secret Technique “${tr(f.u.name)}” (70 OD, the starter must connect). I also works`],
+    [<><Key>K</Key><Key wide>Space</Key></>, 'Chakra Dash (12 OD, hold Space to charge). Swats tools; guard cancels it'],
+    [<><Key>K</Key><Key>L</Key></>, 'Power Throw (10 OD). L alone throws your tool'],
+    [<Key>H</Key>, `${f.tilt.name}: ${f.tilt.desc}`],
+    [<><Key>U</Key>+<Key>J</Key></>, `Grab “${f.grab.name}” (beats guard)`],
+    [<Key>U</Key>, 'Guard. On impact: perfect guard. While being hit: Proxy Attendance (substitution)'],
+    [<><Key>U</Key>+<Key wide>Space</Key></>, 'Counterattack (10 OD), timed as the hit lands'],
+    [<Key wide>Space</Key>, 'Jump. Twice: Ninja Dash. While launched: Rebound'],
+    [<><Key>O</Key>/<Key>Shift</Key></>, 'Ninja Move: quick step with invulnerability'],
+    [<Key>K</Key>, `Hold to charge Overdrive. Below 38% health keep holding: ${f.awaken.name}`],
+    [<Key>C</Key>, 'Sit when the chalk stops. Last-second or dodge sits grant a crit'],
   ];
   return (
     <div className="sheet-wrap dim">
@@ -321,7 +328,7 @@ export function Pause({ game, id, resume, quit, restart }: { game: Game; id: Fig
         <h2>{L('Giờ ra chơi', 'Recess')}</h2>
         <div className="pause-grid">
           <div className="pause-menu">{items.map(([t], i) => <button key={t} type="button" className={cx('btn', nav.i === i && 'on', i === 0 && 'red')} {...nav.bind(i)}>{t}</button>)}</div>
-          <table><tbody>{rows.map(([k, t], i) => <tr key={i}><td>{k}</td><td>{t}</td></tr>)}</tbody></table>
+          <table className="cmdlist"><tbody>{rows.map(([k, t], i) => <tr key={i}><td>{k}</td><td>{t}</td></tr>)}</tbody></table>
         </div>
       </div>
     </div>
@@ -335,19 +342,17 @@ export function SettingsPanel({ game, close }: { game: Game; close: () => void }
     set(n);
     game.apply(n);
   };
-  const lang = useLang();
   const [fps, setFps] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => setFps(Math.round(game.fps)), 500);
     return () => window.clearInterval(t);
   }, [game]);
-  const Q = useMemo(() => [L('Nhẹ', 'Low'), L('Vừa', 'Medium'), L('Đẹp', 'High')], [lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const Q = ['Low', 'Medium', 'High'];
   const rows: [string, string, () => void][] = [
     [L('Âm thanh', 'Sound'), s.sound ? L('Bật', 'On') : L('Tắt', 'Off'), () => up({ sound: !s.sound })],
     [L('Độ phân giải', 'Resolution'), Q[s.quality], () => up({ quality: ((s.quality + 1) % 3) as 0 | 1 | 2 })],
     [L('Giảm chớp đen trắng', 'Reduce black/white flashes'), s.safe ? L('Bật', 'On') : L('Tắt', 'Off'), () => up({ safe: !s.safe })],
     [L('Giảm rung máy quay', 'Reduce camera shake'), s.calm ? L('Bật', 'On') : L('Tắt', 'Off'), () => up({ calm: !s.calm })],
-    [L('Ngôn ngữ', 'Language'), lang === 'vi' ? 'Tiếng Việt' : 'English', () => setLang(lang === 'vi' ? 'en' : 'vi')],
     [L('Xong', 'Done'), '', close],
   ];
   const nav = useNav({ n: rows.length, start: rows.length - 1, snd: game, pick: (i) => rows[i][2](), back: close });

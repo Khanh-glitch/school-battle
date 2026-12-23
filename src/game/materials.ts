@@ -13,6 +13,11 @@ export interface CharUniforms {
   uShOff: { value: THREE.Vector2 };
   /** Kéo cả nhân vật vào bóng tối, 0..1 */
   uDark: { value: number };
+  /** per-shot lighting tints for cinematics */
+  uShadeT: { value: THREE.Vector3 };
+  uKeyT: { value: THREE.Vector3 };
+  /** 1 = uniform broken: soot and scratches (clothes never open) */
+  uScuff: { value: number };
 }
 
 export const newCharUniforms = (): CharUniforms => ({
@@ -24,6 +29,9 @@ export const newCharUniforms = (): CharUniforms => ({
   uNrm: { value: 1 },
   uShOff: { value: new THREE.Vector2(0.01, -0.018) },
   uDark: { value: 0 },
+  uShadeT: { value: new THREE.Vector3(1, 1, 1) },
+  uKeyT: { value: new THREE.Vector3(1, 1, 1) },
+  uScuff: { value: 0 },
 });
 
 const CHAR_VERT = /* glsl */ `
@@ -66,6 +74,7 @@ const CHAR_FRAG = /* glsl */ `
 #include <common>
 ${GLSL_COMMON}
 uniform sampler2D map; uniform vec3 uCol; uniform vec3 uSh1; uniform vec3 uSh2; uniform vec3 uLitC; uniform float uThr;
+uniform vec3 uShadeT; uniform vec3 uKeyT; uniform float uScuff;
 uniform vec4 uDye; uniform vec3 uDyeK; uniform vec3 uL; uniform vec3 uRimDir; uniform vec3 uRimCol; uniform float uRim; uniform vec4 uFlash; uniform float uDark;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying float vOcc; varying float vZ; varying vec2 vOrg; varying vec3 vNv; varying float vDye;
 layout(location=1) out highp vec4 gAux;
@@ -94,8 +103,16 @@ void main(){
   #ifdef FLAT
     lit=mix(.55,1.,lit); deep=0.;
   #endif
-  vec3 c=mix(base*uSh1,min(base*uLitC,vec3(1.)),lit);
-  c=mix(c,base*uSh2,deep);
+  vec3 c=mix(base*uSh1*uShadeT,min(base*uLitC*uKeyT,vec3(1.)),lit);
+  c=mix(c,base*uSh2*uShadeT,deep);
+  #ifdef CLOTH
+    if(uScuff>0.){
+      float n=vn(vUv*26.)*.62+vn(vUv*71.)*.38;
+      float scratch=step(.8,vn(vec2(vUv.x*9.+vUv.y*34.,vUv.y*3.)))*step(.5,vn(vUv*9.));
+      c=mix(c,c*vec3(.4,.32,.38),smoothstep(.6,.66,n)*uScuff);
+      c=mix(c,vec3(.93,.9,.84),scratch*uScuff*.75);
+    }
+  #endif
   float ht=0.;
   #ifdef HATCHED
     ht=max(hatch(px,.72,7.5,1.15)*(1.-lit)*smoothstep(uThr-.62,uThr-.05,ndl),hatch(px,-.72,7.5,1.05)*deep);
@@ -117,7 +134,7 @@ void main(){
     float sv=dot(N,normalize(V+vec3(0.,.62,0.)));
     float zig=vn(vec2(vUv.x*70.,3.))*.05+vn(vec2(vUv.x*19.,8.))*.04;
     sp=smoothstep(.915,.922,sv-zig+.045)*(1.-smoothstep(.985,.99,sv+zig*.6))*(.25+.75*lit);
-    c=mix(c,min(base*1.35+vec3(.26,.30,.42),vec3(1.)),sp*.8);
+    c=mix(c,min(base*1.35+vec3(.26,.30,.42),vec3(1.)),sp*mix(.8,.26,smoothstep(.45,.75,dot(base,vec3(.3,.59,.11)))));
   #endif
   #ifndef FLAT
     c=mix(c,c*vec3(.20,.16,.30),uDark*(1.-rim));
@@ -250,6 +267,7 @@ export function toonMaterial(kind: Kind, o: ToonOpts) {
   if (kind === 'FACE') defines.FACE = '1';
   if (hair) defines.HAIR = '1';
   if (kind === 'BODY') defines.SKIN = '1';
+  if (kind === 'TOPS' || kind === 'BOTTOMS' || kind === 'SHOES' || kind === 'NECK') defines.CLOTH = '1';
   if (flat) defines.FLAT = '1';
   if (blend) defines.BLEND = '1';
   if (!flat && pal !== PAL.SKIN) defines.HATCHED = '1';

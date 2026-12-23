@@ -1,6 +1,6 @@
 # School Battle
 
-Game đối kháng 3D trong lớp học. Đây là mã nguồn của **Battle of Student · Fusion**; tên và logo trong game giữ nguyên như bản Fusion đã bàn giao.
+Game đối kháng 3D trong lớp học. Đây là mã nguồn của **Battle of Student · Fusion**; tên và logo trong game giữ nguyên như bản Fusion đã bàn giao. Bản cập nhật combat dùng giao diện tiếng Anh; xem [Combat Blueprint](docs/BLUEPRINT.md) để biết hệ thống mới và giới hạn của bản web.
 
 ## Chạy trên máy
 
@@ -28,19 +28,21 @@ Sáu đấu sĩ, bốn chế độ: **Thời khoá biểu** (6 ngày), **Đấu 
 | --- | --- | --- |
 | Di chuyển | WASD | Phím mũi tên |
 | Đánh thường | J | Num 1 hoặc Enter |
-| Hai chiêu môn học | K / L | Num 2 / Num 3 |
+| Overdrive / Đòn ném | K / L | Num 2 / Num 3 |
+| Tilt | H | Num 7 |
+| Nhảy | Space | Num 0 |
 | Tuyệt kỹ | I | Num 5 |
 | Đỡ | U | Num 4 hoặc / |
 | Lướt | O hoặc Shift trái | Num 6 hoặc Shift phải |
-| Ngồi | Space | Num 0 |
+| Ngồi | C | Num Decimal |
 
 **Esc / P** tạm dừng; **Enter** bỏ qua đoạn phim tuyệt kỹ. Hai người cùng máy cũng có thể dùng bàn phím và tay cầm.
 
 ## Phần Fusion
 
-Nền gameplay, luật lớp học, sáu đấu sĩ và bốn chế độ đến từ bản Subject3D. Cảnh khai triển lớp học từ bản Academic (3) được dựng lại trong engine của Subject3D cho **Shino: Điểm P phải dừng lại**. Không nhập engine thứ hai, đổi hitbox, sát thương, cooldown hoặc điều kiện kích hoạt.
+Nền gameplay, luật lớp học, sáu đấu sĩ và bốn chế độ đến từ bản Subject3D. Cảnh khai triển lớp học từ bản Academic (3) được dựng lại trong engine của Subject3D cho **Shino: Điểm P phải dừng lại**. Bản cập nhật combat tiếp tục dùng chung engine đó và bổ sung bộ luật đối kháng mới. Không có dự án UE5 hay Blender trong repo này.
 
-Để xem cảnh mới: **Tự học → Shino → chọn đối thủ → I khi ở trong tầm**. Tuyệt kỹ chỉ chạy khi cú mở chạm đúng luật. Vách lớp mở ra thành hình khai triển rồi gập lại để trở về trận. Fusion không thay toàn bộ model hay tuyệt kỹ của các nhân vật khác.
+Để xem cảnh mới: **Tự học → Shino → chọn đối thủ → I khi ở trong tầm**. Tuyệt kỹ chỉ chạy khi cú mở chạm đúng luật. Vách lớp mở ra thành hình khai triển rồi gập lại để trở về trận. Bản cập nhật vẫn dùng bốn GLB gốc, bổ sung sáu phông tuyệt kỹ, hoạt ảnh và dàn dựng mới trong engine web.
 
 - `src/game/`: trận đấu, lớp học 3D, camera, hiệu ứng và âm thanh.
 - `src/game/proofNet.ts`: lớp học khai triển của Shino.

@@ -4,8 +4,11 @@ import { ARENA, ROOM } from './classroom';
 import type { Btn, Fight, Unit } from './fight';
 import { INK_BLUE, INK_RED, INK_WHITE, INK_YELLOW, type RGB } from './fx';
 import { makeBall, makeChalk, makeFlask, makeHanko } from './props';
+import { Chain, FinishShow, Opener, freeRig } from './cine';
+import { COST } from './fight';
+import type { Show } from './shows';
 import { ULTS } from './ults';
-import { TAU, clamp, ease, lerp, rng } from './util';
+import { TAU, clamp, lerp, rng } from './util';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const a = V();
@@ -16,8 +19,9 @@ const on = (t: number, was: number, t0: number) => was < t0 && t >= t0;
 const pow = (u: Unit) => (u.mods.has('pi4') ? 1.27 : 1);
 const busy = (v: Unit) => v.inv > 0 || ['down', 'up', 'ko', 'launch', 'wall'].includes(v.st);
 
-function begin(f: Fight, u: Unit, v: Unit, dur: number, tick: (t: number, was: number) => void) {
+function begin(_f: Fight, u: Unit, v: Unit, dur: number, tick: (t: number, was: number) => void) {
   u.c.faceTo(v.c.pos);
+  u.c.resetStretch();
   u.st = 'skill';
   u.t = 0;
   u.hit = u.landed = false;
@@ -99,7 +103,7 @@ const tilt30: Cast = (f, u, v) => {
 /* VĂN                                                               */
 /* ================================================================ */
 
-const LINE = [...'つれづれなるままに日暮らし'];
+const LINE = [...'BLAHBLAHBLAH'];
 const slowRead: Cast = (f, u, v) => {
   const { w } = f;
   begin(f, u, v, 0.78, (t, was) => {
@@ -115,8 +119,8 @@ const slowRead: Cast = (f, u, v) => {
       const p = u.c.pos.clone().addScaledVector(dir, 0.6);
       const side = V(-dir.z, 0, dir.x);
       let done = false;
-      const live = ['Z', 'つ', 'れ', '…', 'づ', 'れ', '…', 'z'].map((_, i) => {
-        const ch = 'ZぐうすぅZぷ…'[i % 8];
+      const live = ['Z', 'B', 'L', 'A', 'H', 'H', '…', 'z'].map((_, i) => {
+        const ch = 'ZZZ…ZZZ…'[i % 8];
         return w.fx.text(ch === 'z' ? 'Z' : ch, { at: V(), size: 0.3 + (i % 3) * 0.07, calm: true, tilt: 0, yaw: 0, life: 1.5, a: INK_WHITE[0], b: INK_BLUE[1], follow: (o) => o.copy(p).addScaledVector(dir, -i * 0.2).addScaledVector(side, Math.sin(w.now * 7 + i * 1.3) * 0.32).setY(1.15 + Math.cos(w.now * 6 + i) * 0.3) });
       });
       void LINE;
@@ -196,7 +200,7 @@ const inkStroke: Cast = (f, u, v) => {
             v.kz = v.mz * 6;
             v.hp = Math.max(1, v.hp - 14);
             w.snd.slip();
-            w.fx.text('ツルッ', { at: v.c.pos.clone().setY(1.3), size: 0.34, a: INK_BLUE[0], b: INK_BLUE[1], life: 0.7 });
+            w.fx.text('SLIP!', { at: v.c.pos.clone().setY(1.3), size: 0.34, a: INK_BLUE[0], b: INK_BLUE[1], life: 0.7 });
           }
           return undefined;
         },
@@ -221,7 +225,7 @@ const whistle: Cast = (f, u, v) => {
       const h = u.c.head(V());
       w.fx.ring(h, 2.2, 0.35, [1, 0.95, 0.6], false);
       w.fx.ring(u.c.pos, 5, 0.5, [1, 0.7, 0.3]);
-      w.fx.text('ピーーッ', { at: h.clone().add(V(0, 0.55, 0)), size: 0.46, life: 0.8, grow: 0.3 });
+      w.fx.text('TWEEEET!', { at: h.clone().add(V(0, 0.55, 0)), size: 0.46, life: 0.8, grow: 0.3 });
       w.lines(0.5, [1, 0.96, 0.7]);
       if (f.dist() > 4.8 * Math.sqrt(pow(u)) || busy(v) || v.st === 'sit') return;
       f.command(v, 'jacks', 2.3, 'jacks');
@@ -268,7 +272,7 @@ const spike: Cast = (f, u, v) => {
           if (w.teacherOn && p.z < -ROOM.z + 1.3 && Math.abs(p.x - w.teacher.pos.x) < 0.7 && p.y < 2.2) {
             w.snd.punch(1.4);
             w.fx.burst(p, 1, [1, 0.4, 0.3]);
-            w.fx.text('ゴンッ', { at: p.clone().add(V(0, 0.6, 0.3)), size: 0.5, a: INK_RED[0], b: INK_RED[1], life: 0.9 });
+            w.fx.text('BONK!', { at: p.clone().add(V(0, 0.6, 0.3)), size: 0.5, a: INK_RED[0], b: INK_RED[1], life: 0.9 });
             f.tell(L('Trúng đầu thầy rồi!!', 'That hit the teacher!!'), -1, 'bad');
             f.provoke();
             return false;
@@ -476,13 +480,13 @@ const banStamp: Cast = (f, u, v) => {
             w.fx.ring(p, 2.6, 0.34);
             w.fx.ban(p, 1.05, 5);
             w.room.fur.blast(p, 3, 2.3, rng);
-            w.fx.text('ダンッ', { at: p.clone().setY(2.6), size: 0.56, a: INK_RED[0], b: INK_RED[1], life: 0.7 });
+            w.fx.text('STAMP!', { at: p.clone().setY(2.6), size: 0.56, a: INK_RED[0], b: INK_RED[1], life: 0.7 });
             if (Math.hypot(v.c.pos.x - p.x, v.c.pos.z - p.z) < 1.25 && !busy(v)) {
               if (v.st === 'guard') v.guard -= 40;
               f.hurt(v, (v.st === 'guard' ? 30 : 88) * pow(u), { by: u, kb: 3, lvl: 2, stop: 10, up: 4.4, from: p });
-              const B: Btn[] = ['atk', 'k', 'l', 'dash', 'guard'];
+              const B: Btn[] = ['atk', 'chakra', 'jump', 'dash', 'guard'];
               v.ban = { b: rng.pick(B), t: 4.5 };
-              const n: Record<string, [string, string]> = { atk: ['đánh thường', 'attacking'], k: ['chiêu 1', 'skill 1'], l: ['chiêu 2', 'skill 2'], dash: ['lướt', 'dashing'], guard: ['đỡ', 'guarding'] };
+              const n: Record<string, [string, string]> = { atk: ['', 'attacking'], chakra: ['', 'Overdrive'], jump: ['', 'jumping'], dash: ['', 'dashing'], guard: ['', 'guarding'] };
               f.tell(L(`Cấm ${n[v.ban.b][0]} 4,5 giây!`, `No ${n[v.ban.b][1]} for 4.5 s!`), v.i, 'bad');
             }
           }
@@ -533,7 +537,7 @@ const citation: Cast = (f, u, v) => {
           m.position.set(0, 0.06, -0.135);
           m.rotation.set(-0.12, Math.PI, 0);
           w.snd.slap();
-          w.fx.text('ペタッ', { at: v.c.head(V()).add(V(0, 0.4, 0)), size: 0.34, life: 0.7 });
+          w.fx.text('SPLAT!', { at: v.c.head(V()).add(V(0, 0.4, 0)), size: 0.34, life: 0.7 });
           f.tell(L('Bị dán biên bản!', 'Written up!'), v.i, 'bad');
           return false;
         },
@@ -571,7 +575,7 @@ const chalkShot: Cast = (f, u, v) => {
           for (let i = 0; i < 3; i++) {
             p.addScaledVector(dir, (dt * 30) / 3);
             if (Math.hypot(p.x - v.c.pos.x, p.z - v.c.pos.z) < 0.5 && Math.abs(p.y - v.c.pos.y - 1.1) < 1 && !busy(v)) {
-              f.land(u, v, { clip: 'throw', at: 0, end: 0, dmg: 76 * pow(u), stop: 9, kb: 7, reach: 9, lvl: 2, crush: 36 }, p);
+              f.land(u, v, { clip: 'throw', su: 0, rec: 0, dmg: 76 * pow(u), stop: 9, stun: 30, kb: 7, reach: 9, lvl: 2, guard: 36, uni: 8 }, p);
               w.fx.smoke(p, 8, { spread: 2.4, size: 0.22, tone: 1, life: 0.6 });
               return false;
             }
@@ -609,12 +613,14 @@ export function castSkill(f: Fight, u: Unit, v: Unit, w: 'k' | 'l') {
   TABLE[u.def.id][w === 'k' ? 0 : 1](f, u, v);
 }
 
-/** Tuyệt kỹ: lao tới một nhịp, chạm thì vào phân cảnh, hụt hoặc bị đỡ thì mất nửa điểm. */
+/** Secret Technique: a starter rush. Only a clean hit (not guarded, not evaded) rolls the cinematic. */
+export const ULT_DMG = 320;
 export function castUlt(f: Fight, u: Unit, v: Unit) {
   const { w } = f;
+  u.od -= COST.ult;
   begin(f, u, v, 0.95, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('guard', { fade: 0.02, restart: true });
+      u.c.play('handsign', { fade: 0.02, restart: true });
       u.c.setFace('shout', true);
       w.snd.glint();
       w.snd.suck(0.3);
@@ -624,10 +630,11 @@ export function castUlt(f: Fight, u: Unit, v: Unit) {
       w.dir.punch(0.1);
       w.fx.ring(u.c.pos, 2.6, 0.5, u.def.rgb);
       w.fx.ring(u.c.pos.clone().setY(1.1), 1.8, 0.4, [1, 1, 1], false);
+      if (!f.attract) w.fx.text('SECRET TECHNIQUE!', { at: u.c.head(V()).add(V(0, 0.6, 0)), size: 0.24, a: INK_WHITE[0], b: u.def.rgb, life: 0.6, yaw: 0 });
       u.inv = Math.max(u.inv, 0.3);
     }
     if (on(t, was, 0.22)) {
-      u.c.play(u.def.id === 'sensei' ? 'glide' : 'run', { fade: 0.02, restart: true, speed: 2 });
+      u.c.play(u.def.id === 'sensei' ? 'glide' : 'cdash', { fade: 0.02, restart: true });
       w.snd.dash();
     }
     if (t > 0.22 && !u.hit) {
@@ -636,32 +643,43 @@ export function castUlt(f: Fight, u: Unit, v: Unit) {
       const st = Math.min(Math.max(0, d - 0.95), 19 * (t - was));
       u.c.pos.x += Math.sin(u.c.yaw) * st;
       u.c.pos.z += Math.cos(u.c.yaw) * st;
+      u.c.pos.y += (v.c.pos.y - u.c.pos.y) * 0.25;
+      if (Math.floor(t * 24) !== Math.floor(was * 24)) w.ghosts.spawn(u.a, u.def.rgb, 0.22);
       if (d < 1.35 && Math.abs(v.c.pos.y - u.c.pos.y) < 2.6) {
         u.hit = true;
-        if (v.inv > 0 || ['down', 'up', 'ko'].includes(v.st)) return miss();
-        if (v.st === 'guard' || v.st === 'gstun') {
+        if (v.inv > 0 || ['down', 'up', 'ko', 'thrown'].includes(v.st)) return miss();
+        if (v.st === 'guard' || v.st === 'gstun' || v.st === 'counter') {
           v.guard -= 45;
           w.snd.block();
           w.hitstop(8);
+          f.tell(L('', 'Secret Technique guarded!'), v.i, 'good');
           return miss();
         }
-        u.sc = 0;
         w.snd.heavy();
         v.ctrl = null;
         w.bubble.mesh.visible = false;
         w.slip.removeFromParent();
         f.ents.forEach((e) => e.end?.());
         f.ents = [];
+        f.stage.clear();
         w.fx.clear();
         const long = !f.attract;
+        const dmg = ULT_DMG * pow(u);
+        const lethal = long && f.o.mode !== 'train' && f.predict(v, dmg, u, true) >= v.hp && !(v.mods.has('retake') && !v.revived);
         const U = ULTS[u.def.id];
-        f.play(new U(w, u, v, long), () => {
+        const parts: (() => Show)[] = [() => new U(w, u, v, long)];
+        if (long) parts.unshift(() => new Opener(w, u, v));
+        if (lethal) parts.push(() => new FinishShow(f, u, v));
+        f.play(new Chain(w, parts), () => {
+          f.finish = null;
           w.setExterior(false);
+          freeRig(u.c);
+          freeRig(v.c);
           f.settle(u, v, [1.5, 0.9], [-1.3, -0.5]);
           v.taken = 0;
-          f.hurt(v, 300 * pow(u), { by: u, quiet: true, stop: 0, up: 0.1, kb: 0 });
+          f.hurt(v, dmg, { by: u, quiet: true, stop: 0, up: 0.1, kb: 0, uni: 40 });
           if (v.hp > 0) f.set(v, 'down', 'down', 0);
-          if (f.attract) f.gain(u, 5);
+          if (f.attract) f.gain(u, 50);
         });
         return;
       }
@@ -672,9 +690,8 @@ export function castUlt(f: Fight, u: Unit, v: Unit) {
     }
   });
   const miss = () => {
-    u.sc = 5;
-    f.tell(L('Trượt! Còn 5 điểm', 'Missed! 5 points left'), u.i, 'bad');
+    u.od = Math.min(100, u.od + 30);
+    f.tell(L('', 'Missed! 30 Overdrive refunded'), u.i, 'bad');
     if (u.run) u.run.dur = u.t + 0.28;
   };
-  void ease;
 }

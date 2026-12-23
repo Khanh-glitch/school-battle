@@ -60,11 +60,11 @@ const nicchoku = (g: CanvasRenderingContext2D, w: number) => {
   g.moveTo(w - 118, 14);
   g.lineTo(w - 118, 418);
   g.stroke();
-  [...'十二月二十二日'].forEach((c, i) => chalk(g, c, w - 52, 48 + i * 33, 28));
-  chalk(g, '(火)', w - 60, 284, 22);
-  [...'日直'].forEach((c, i) => chalk(g, c, w - 100, 48 + i * 34, 28, '#ffe26a'));
-  [...'千駄谷'].forEach((c, i) => chalk(g, c, w - 100, 132 + i * 33, 28));
-  [...'桜田'].forEach((c, i) => chalk(g, c, w - 100, 262 + i * 33, 28));
+  [...'DEC22'].forEach((c, i) => chalk(g, c, w - 52, 48 + i * 33, 28));
+  chalk(g, '(TUE)', w - 72, 240, 22);
+  [...'DUTY'].forEach((c, i) => chalk(g, c, w - 100, 48 + i * 34, 28, '#ffe26a'));
+  [...'ALEX'].forEach((c, i) => chalk(g, c, w - 100, 200 + i * 33, 28));
+  [...'BEN'].forEach((c, i) => chalk(g, c, w - 100, 342 + i * 33, 28));
 };
 
 /** Bài toán "điểm P" kinh điển: APD = 6x, rồi 18, rồi 54-6x. Lời giải trên bảng là đúng thật. */
@@ -73,12 +73,12 @@ export const boardMath = () =>
     g.strokeStyle = '#ffe26a';
     g.lineWidth = 4;
     g.strokeRect(34, 26, 96, 56);
-    chalk(g, '問1', 46, 70, 42, '#ffe26a');
-    chalk(g, '一辺 6cm の正方形 ABCD がある。', 154, 70, 42);
-    chalk(g, '点Pは A を出発し、毎秒 2cm の速さで', 46, 148, 42);
-    chalk(g, '辺上を B→C→D と動く。', 46, 222, 42);
-    chalk(g, 'x 秒後の △APD の面積 y を求めよ。', 46, 296, 42);
-    chalk(g, '※点Pは止まりません', 46, 376, 34, '#ff9db0');
+    chalk(g, 'Q1', 46, 70, 42, '#ffe26a');
+    chalk(g, 'Square ABCD has sides of 6 cm.', 154, 70, 42);
+    chalk(g, 'Point P starts at A and moves', 46, 148, 42);
+    chalk(g, 'along B→C→D at 2 cm per second.', 46, 222, 42);
+    chalk(g, 'Find the area y of △APD after x s.', 46, 296, 42);
+    chalk(g, '* Point P will not stop.', 46, 376, 34, '#ff9db0');
     g.strokeStyle = '#f2f5ea';
     g.lineWidth = 5;
     g.strokeRect(1010, 74, 270, 270);
@@ -107,7 +107,7 @@ export const boardMath = () =>
     g.moveTo(1390, 306);
     g.lineTo(1800, 300);
     g.stroke();
-    chalk(g, 'テストに出る！', 1500, 372, 42, '#ffe26a');
+    chalk(g, 'ON THE TEST!', 1500, 372, 42, '#ffe26a');
     nicchoku(g, w);
   });
 
@@ -116,28 +116,28 @@ export const boardLit = () =>
     g.strokeStyle = '#ffe26a';
     g.lineWidth = 4;
     g.strokeRect(34, 26, 110, 56);
-    chalk(g, '問一', 46, 70, 42, '#ffe26a');
-    chalk(g, '傍線部のとき、作者はどんな気持ちだったか。', 170, 70, 44);
-    chalk(g, '八十字以内で答えなさい。(十点)', 46, 150, 44);
-    chalk(g, '・悲しい？', 90, 238, 46);
-    chalk(g, '・懐かしい？', 420, 238, 46);
-    chalk(g, '・締め切り', 800, 238, 46, '#ff9db0');
+    chalk(g, 'Q1', 46, 70, 42, '#ffe26a');
+    chalk(g, 'At the underlined part, how did the author feel?', 170, 70, 44);
+    chalk(g, 'Answer in under 80 words. (10 pts)', 46, 150, 44);
+    chalk(g, '• Sad?', 90, 238, 46);
+    chalk(g, '• Nostalgic?', 420, 238, 46);
+    chalk(g, '• Deadline.', 800, 238, 46, '#ff9db0');
     g.strokeStyle = '#ff9db0';
     g.lineWidth = 6;
     g.beginPath();
     g.ellipse(920, 222, 160, 46, -0.03, 0, 7);
     g.stroke();
-    chalk(g, '起承転結', 1230, 160, 62);
-    chalk(g, '主題 = 作者の一番言いたいこと', 1150, 250, 42);
-    chalk(g, '音読 P.128 〜 P.164', 1150, 330, 44, '#ffe26a');
-    chalk(g, '※寝ている者は廊下', 46, 372, 40, '#8fd0ff');
+    chalk(g, 'PLOT ARC', 1230, 160, 62);
+    chalk(g, 'Theme = what the author meant', 1150, 250, 42);
+    chalk(g, 'Read aloud p.128 - p.164', 1150, 330, 44, '#ffe26a');
+    chalk(g, '* Sleepers go to the hallway', 46, 372, 40, '#8fd0ff');
     nicchoku(g, w);
   });
 
 /** Bài tập thư pháp treo cuối lớp, xen vài tờ học sinh viết bậy. */
 export const calligraphy = () =>
   canvas(2048, 280, (g) => {
-    const words = ['希望', '努力', '友情', '睡眠', '挑戦', '青春', '無理', '平和', '根性', '帰宅'];
+    const words = ['HOPE', 'GRIT', 'PALS', 'NAPS', 'DARE', 'YOUTH', 'NOPE', 'PEACE', 'GUTS', 'HOME'];
     words.forEach((t, i) => {
       const x = i * 204.8 + 12;
       g.fillStyle = '#fbfaf3';
@@ -146,9 +146,10 @@ export const calligraphy = () =>
       g.lineWidth = 3;
       g.strokeRect(x, 8, 180, 264);
       g.fillStyle = '#19141d';
-      g.font = `112px "Dela Gothic One", sans-serif`;
-      g.fillText(t[0], x + 30, 122);
-      g.fillText(t[1], x + 30, 240);
+      g.font = `${t.length > 4 ? 40 : 52}px "Dela Gothic One", sans-serif`;
+      g.textAlign = 'center';
+      g.fillText(t, x + 90, 168);
+      g.textAlign = 'left';
       g.strokeStyle = '#ea4a32';
       g.lineWidth = 6;
       g.beginPath();
@@ -162,21 +163,21 @@ export const timetable = () =>
     g.fillStyle = '#fbfaf3';
     g.fillRect(0, 0, w, h);
     g.fillStyle = '#19141d';
-    g.font = '58px "Dela Gothic One"';
-    g.fillText('時間割', 150, 74);
-    const days = ['月', '火', '水', '木', '金'];
-    const subj = [['数学', '国語', '体育', '化学', '音楽'], ['国語', '数学', '英語', '家庭', '数学'], ['体育', '化学', '国語', '数学', '英語'], ['英語', '音楽', '数学', '体育', '国語'], ['化学', '国語', '美術', '国語', '体育']];
-    g.font = '38px "Yusei Magic"';
+    g.font = '48px "Dela Gothic One"';
+    g.fillText('TIMETABLE', 78, 72);
+    const days = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
+    const subj = [['MATH', 'LIT', 'P.E.', 'CHEM', 'MUSIC'], ['LIT', 'MATH', 'ENG', 'HOME', 'MATH'], ['P.E.', 'CHEM', 'LIT', 'MATH', 'ENG'], ['ENG', 'MUSIC', 'MATH', 'P.E.', 'LIT'], ['CHEM', 'LIT', 'ART', 'LIT', 'P.E.']];
+    g.font = '30px "Yusei Magic"';
     days.forEach((d, i) => g.fillText(d, 34 + i * 94, 132));
     g.strokeStyle = 'rgba(25,20,29,.75)';
     g.lineWidth = 3;
     subj.forEach((r, j) => r.forEach((s, i) => {
-      g.fillStyle = s === '数学' ? '#ffe26a' : s === '国語' ? '#ffb9c6' : '#ffffff';
+      g.fillStyle = s === 'MATH' ? '#ffe26a' : s === 'LIT' ? '#ffb9c6' : '#ffffff';
       g.fillRect(16 + i * 96, 152 + j * 92, 96, 92);
       g.strokeRect(16 + i * 96, 152 + j * 92, 96, 92);
       g.fillStyle = '#19141d';
-      g.font = '36px "Yusei Magic"';
-      g.fillText(s, 26 + i * 96, 210 + j * 92);
+      g.font = '26px "Yusei Magic"';
+      g.fillText(s, 24 + i * 96, 206 + j * 92);
     }));
   });
 
@@ -185,8 +186,8 @@ export const slogan = () =>
     g.fillStyle = '#fbfaf3';
     g.fillRect(0, 0, w, h);
     g.fillStyle = '#19141d';
-    g.font = '170px "Dela Gothic One"';
-    g.fillText('全力授業', 160, 188);
+    g.font = '116px "Dela Gothic One"';
+    g.fillText('GO ALL OUT!', 56, 172);
   });
 
 export const clockFace = () =>
@@ -288,7 +289,7 @@ export const banStamp = () =>
     g.arc(256, 256, 226, 0, 7);
     g.stroke();
     g.font = '196px "Dela Gothic One"';
-    g.fillText('禁止', 60, 326);
+    g.fillText('BAN', 40, 318);
     g.globalCompositeOperation = 'destination-out';
     const r = new Rng(3);
     for (let i = 0; i < 300; i++) g.fillRect(r.range(0, 512), r.range(0, 512), r.range(1, 9), r.range(1, 5));
@@ -300,7 +301,7 @@ export const boardChem = () =>
     chalk(g, '2H₂ + O₂ → 2H₂O', 46, 78, 58, '#8fd0ff');
     chalk(g, 'Na + H₂O → ???', 46, 170, 58);
     chalk(g, 'HCl + NaOH → NaCl + H₂O', 46, 262, 50);
-    chalk(g, '※絶対に混ぜるな！', 46, 356, 52, '#ff9db0');
+    chalk(g, '* NEVER MIX THESE!', 46, 356, 52, '#ff9db0');
     g.strokeStyle = '#ffe26a';
     g.lineWidth = 6;
     for (const [cx, cy] of [[930, 130], [1064, 206], [930, 282]]) {
@@ -311,7 +312,7 @@ export const boardChem = () =>
       g.arc(cx, cy, 44, 0, 7);
       g.stroke();
     }
-    const el = [['P', '15', 'リン'], ['Na', '11', '危'], ['Fe', '26', '鉄'], ['Au', '79', '金']];
+    const el = [['P', '15', 'PHOS'], ['Na', '11', '!!'], ['Fe', '26', 'IRON'], ['Au', '79', 'GOLD']];
     el.forEach(([s, n, k], i) => {
       const x = 1290 + i * 158;
       g.strokeStyle = '#f2f5ea';
@@ -330,7 +331,7 @@ export const boardEng = () =>
     chalk(g, 'This is a pen.', 46, 92, 78);
     chalk(g, 'Is this a pen?', 46, 196, 66, '#8fd0ff');
     chalk(g, 'No, it is an apple.', 46, 300, 66, '#ff9db0');
-    chalk(g, '※ペンです', 46, 374, 40);
+    chalk(g, '* It is a pen.', 46, 374, 40);
     g.lineWidth = 7;
     g.strokeStyle = '#f2f5ea';
     g.save();
@@ -347,7 +348,7 @@ export const boardEng = () =>
     g.restore();
     chalk(g, 'I am fine, thank you.', 1240, 110, 54);
     chalk(g, 'And you?', 1240, 186, 54, '#ffe26a');
-    chalk(g, '(fine じゃない)', 1240, 270, 44, '#ff9db0');
+    chalk(g, '(not fine)', 1240, 270, 44, '#ff9db0');
     nicchoku(g, w);
   });
 
@@ -405,13 +406,13 @@ export const slipTexture = () =>
     g.fillStyle = '#d42a1e';
     g.font = '64px "Dela Gothic One"';
     g.textAlign = 'center';
-    ['校', '則', '違', '反'].forEach((c, i) => g.fillText(c, w / 2, 86 + i * 72));
+    ['F', 'I', 'N', 'E'].forEach((c, i) => g.fillText(c, w / 2, 86 + i * 72));
     g.lineWidth = 7;
     g.beginPath();
     g.arc(w / 2, 384, 42, 0, 7);
     g.stroke();
     g.font = '40px "Dela Gothic One"';
-    g.fillText('罰', w / 2, 398);
+    g.fillText('!', w / 2, 398);
   });
 
 export const rollTexture = (names: string[], pick: number) =>

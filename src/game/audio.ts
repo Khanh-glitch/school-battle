@@ -105,6 +105,18 @@ export class Sound {
     if (this.want !== 'off') this.setMood(this.want);
   }
 
+  /** Compress–silence–explode: everything drops out for a beat. */
+  hush(d = 0.5) {
+    if (!this.live) return;
+    const t = this.c!.currentTime;
+    const g = this.master.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(0.05, t + 0.03);
+    g.setValueAtTime(0.05, t + d);
+    g.linearRampToValueAtTime(this.enabled ? 0.85 : 0, t + d + 0.05);
+  }
+
   setEnabled(on: boolean) {
     this.enabled = on;
     if (this.c) this.master.gain.setTargetAtTime(on ? 0.85 : 0, this.c.currentTime, 0.02);
