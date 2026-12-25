@@ -4,6 +4,7 @@ import { G, GLSL_COMMON } from './glsl';
 import { envMaterial } from './materials';
 import { banStamp, crackTexture, examPaper, inkSplat } from './textures';
 import { TAU, clamp, ease, rng, sstep } from './util';
+import { vfx, type Vfx, type VfxName, type VfxOpts } from './vfx';
 
 export type RGB = [number, number, number];
 const v = new THREE.Vector3();
@@ -471,6 +472,148 @@ export class Fx {
         root.rotation.z = s * 5;
       }
     }, () => (m.material as THREE.Material).dispose());
+  }
+
+  /* ---------- mesh Blender và nét vẽ phẳng ---------- */
+
+  /** Bung một mesh VFX: `s` là cỡ hoặc hàm cỡ theo tiến trình, `melt` là mốc bắt đầu tan. */
+  mesh(name: VfxName, o: VfxOpts & { at: THREE.Vector3; q?: THREE.Quaternion; rot?: [number, number, number]; s?: number | ((k: number) => number | [number, number, number]); life?: number; melt?: number; tick?: (m: Vfx, k: number, t: number) => void }) {
+    const { life = 0.4, melt = 0.45, s: S = 1 } = o;
+    const m = vfx(name, o);
+    m.obj.position.copy(o.at);
+    if (o.q) m.obj.quaternion.copy(o.q);
+    if (o.rot) m.obj.rotation.set(o.rot[0], o.rot[1], o.rot[2], 'YXZ');
+    const size = (k: number) => {
+      const x = typeof S === 'number' ? S * ease.outBack(clamp(k * 3.2)) : S(k);
+      if (typeof x === 'number') m.obj.scale.setScalar(Math.max(1e-3, x));
+      else m.obj.scale.set(...x);
+    };
+    size(0.02);
+    this.add(m.obj, life, (k, t) => {
+      // cỡ và tan đi theo nhịp 24 hình/giây cho ra chất vẽ tay
+      const q = Math.floor(k * life * 24) / 24 / life;
+      size(q);
+      m.dis.value = clamp((q - melt) / (1 - melt));
+      o.tick?.(m, k, t);
+    }, () => m.dispose());
+    return m;
+  }
+
+  /** Nét vẽ trong một mặt phẳng (mặc định quay về máy): đa giác phấn, vết chém thẳng, dấu X đỏ. */
+  strokes(at: THREE.Vector3, lines: [number, number][][], o: { w?: number; col?: RGB; core?: RGB; dur?: number; life?: number; taper?: boolean; q?: THREE.Quaternion; follow?: (out: THREE.Vector3) => void; spin?: number; grow?: number; solid?: boolean } = {}) {
+    const { w = 0.04, col = [1, 1, 1], core = col, dur = 0.08, life = 0.4, taper = false, spin = 0, grow = 0, solid = false } = o;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    let total = 0;
+    for (const l of lines) for (let i = 0; i < l.length - 1; i++) total += Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]);
+    let L = 0;
+    for (const l of lines) {
+      let len = 0;
+      for (let i = 0; i < l.length - 1; i++) len += Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]);
+      let at0 = 0;
+      for (let i = 0; i < l.length - 1; i++) {
+        const [ax, ay] = l[i];
+        const [bx, by] = l[i + 1];
+        const d = Math.hypot(bx - ax, by - ay) || 1;
+        const nx = -(by - ay) / d;
+        const ny = (bx - ax) / d;
+        const n = taper ? 14 : 1;
+        for (let j = 0; j < n; j++) {
+          const u0 = j / n;
+          const u1 = (j + 1) / n;
+          const wd = (u: number) => w * (taper ? Math.pow(Math.sin(Math.PI * clamp((at0 + d * u) / len, 0.004, 0.996)), 0.8) : 1);
+          const P = [[u0, -1], [u0, 1], [u1, 1], [u1, -1]].map(([u, sd]) => [ax + (bx - ax) * u + nx * wd(u) * sd, ay + (by - ay) * u + ny * wd(u) * sd, u, sd]);
+          for (const k of [0, 1, 2, 0, 2, 3]) {
+            pos.push(P[k][0], P[k][1], 0);
+            uv.push((L + d * P[k][2]) / total, P[k][3] * 0.5 + 0.5);
+          }
+        }
+        L += d;
+        at0 += d;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const u = { ...G, uL: { value: 0 }, uE: { value: 0 }, uC: { value: new THREE.Vector3(...col) }, uK: { value: new THREE.Vector3(...core) }, uSolid: { value: solid ? 1 : 0 }, uLen: { value: total } };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: u, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vUv; varying float vZ; void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.); vZ=-mv.z; gl_Position=projectionMatrix*mv; }',
+      fragmentShader: `${GLSL_COMMON} uniform float uL; uniform float uE; uniform vec3 uC; uniform vec3 uK; uniform float uSolid; uniform float uLen; varying vec2 vUv; varying float vZ; layout(location=1) out highp vec4 gAux;
+        void main(){ if(vUv.x>uL) discard; float e=abs(vUv.y-.5)*2.; float n=vn(vec2(vUv.x*uLen*22.,vUv.y*6.))*.6+vn(vec2(vUv.x*uLen*5.,vUv.y*3.))*.4;
+          if(uSolid>.5){ if(e>1.-uE*1.05) discard; } else if(n<.2+e*e*.4+uE) discard;
+          vec3 c=mix(uK,uC,step(.45,e)); if(uInk>.5) c=vec3(uInk>1.5?1.:0.); c=mix(c,CHALK,uBoard); gl_FragColor=vec4(c,1.); gAux=vec4(0.,0.,vZ,1.); }`,
+    });
+    const m = new THREE.Mesh(g, mat);
+    m.frustumCulled = false;
+    m.renderOrder = 18;
+    m.position.copy(at);
+    if (o.q) m.quaternion.copy(o.q);
+    this.add(m, life, (k, t) => {
+      u.uL.value = clamp(t / dur) + 1e-3;
+      u.uE.value = sstep(0.62, 1, k);
+      if (!o.q) {
+        m.quaternion.copy(this.cam.quaternion);
+        m.rotateZ(spin * k);
+      }
+      if (grow) m.scale.setScalar(1 + grow * k);
+      o.follow?.(m.position);
+    }, () => {
+      g.dispose();
+      mat.dispose();
+    });
+    return m;
+  }
+
+  private seals = new Map<string, THREE.Texture>();
+  /** Con dấu đỏ đập thẳng vào người: to rồi sập nhỏ trong ba khung hình. */
+  seal(word: string, at: THREE.Vector3, size = 0.5, o: { life?: number; tilt?: number; follow?: (out: THREE.Vector3) => void; q?: THREE.Quaternion; col?: string } = {}) {
+    const { life = 0.7, tilt = -0.2, col = '#d8121f' } = o;
+    let tex = this.seals.get(word + col);
+    if (!tex) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 224;
+      const x = c.getContext('2d')!;
+      x.fillStyle = '#fff6ea';
+      x.fillRect(10, 10, 492, 204);
+      x.strokeStyle = x.fillStyle = col;
+      x.lineWidth = 16;
+      x.strokeRect(22, 22, 468, 180);
+      x.lineWidth = 5;
+      x.strokeRect(40, 40, 432, 144);
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      let fs = 104;
+      do x.font = `${(fs -= 4)}px "Dela Gothic One", sans-serif`; while (x.measureText(word).width > 400 && fs > 20);
+      x.fillText(word, 256, 118);
+      x.globalCompositeOperation = 'destination-out';
+      for (let i = 0; i < 260; i++) {
+        x.globalAlpha = rng.range(0.3, 1);
+        x.fillRect(rng.range(0, 512), rng.range(0, 224), rng.range(1, 7), rng.range(1, 4));
+      }
+      tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.NoColorSpace;
+      this.seals.set(word + col, tex);
+    }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.28, 1), envMaterial({ map: tex, prop: true, unlit: true, paint: 0, side: THREE.DoubleSide }));
+    m.frustumCulled = false;
+    m.renderOrder = 19;
+    m.position.copy(at);
+    if (o.q) m.quaternion.copy(o.q);
+    this.add(m, life, (k, t) => {
+      if (!o.q) {
+        m.quaternion.copy(this.cam.quaternion);
+        m.rotateZ(tilt);
+      }
+      const e = ease.inCubic(clamp(t / 0.07));
+      m.scale.setScalar(size * (1.5 - 0.5 * e) * (k > 0.88 ? (1 - k) / 0.12 : 1) + 1e-3);
+      o.follow?.(m.position);
+    }, () => {
+      (m.material as THREE.Material).dispose();
+      m.geometry.dispose();
+    });
+    return m;
   }
 
   /* ---------- chữ tượng thanh 3D ---------- */

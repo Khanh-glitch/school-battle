@@ -1,3 +1,4 @@
+import type { MoveName } from './moves.gen';
 import type { EaseName } from './util';
 
 type V3 = [number, number, number];
@@ -598,4 +599,4 @@ export const CLIPS = {
   slide: { keys: [[0, V(RUN_A, { hips: [-10, 0, 0] })], [0.1, SLIDE, 'outExpo'], [0.45, SLIDE]], fps: 24 },
 } satisfies Record<string, Clip>;
 
-export type ClipName = keyof typeof CLIPS;
+export type ClipName = keyof typeof CLIPS | MoveName;

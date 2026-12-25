@@ -20,6 +20,7 @@ uniform float uSplit; uniform float uVig; uniform float uLid; uniform vec4 uFlas
 uniform float uDesat; uniform vec3 uPar1; uniform vec3 uPar2; uniform vec3 uVoid; uniform float uCut; uniform float uParaffin; uniform float uSolar;
 uniform vec2 uCtr; uniform vec3 uBgA; uniform vec3 uBgB; uniform vec3 uLinesC;
 uniform float uDom; uniform sampler2D tDom; uniform vec4 uDomT; uniform float uManga; uniform vec3 uMangaC;
+uniform float uStyle; uniform float uStyleK; uniform float uSlice; uniform float uGlitch; uniform vec3 uAccent;
 varying vec2 vUv;
 float radial(vec2 uv,float n,float inner,float seed){
   vec2 d=(uv-uCtr)*vec2(uRes.x/uRes.y,1.); float a=atan(d.y,d.x)/6.2831853+.5; float r=length(d);
@@ -41,7 +42,16 @@ float edgeEnv(vec2 uv,vec4 a){
   return e*(1.-smoothstep(.05,.4,fl));
 }
 void main(){
-  vec2 uv=vUv; vec3 c;
+  vec2 uv=vUv; vec3 c; float cutLine=0.;
+  // SHINO: khung hình bị chém thành mảnh đa giác, mỗi mảnh trượt dọc theo nhát cắt của nó.
+  if(uSlice>0.){
+    float asp=uRes.x/uRes.y; vec2 q=(uv-.5)*vec2(asp,1.);
+    for(int i=0;i<5;i++){ float f=float(i); float an=f*1.257+.42; vec2 n=vec2(cos(an),sin(an)); float d=dot(q,n)-(h11(f+2.)-.5)*.34;
+      float sd=sign(d); q+=vec2(-n.y,n.x)*sd*uSlice*(.035+.05*h11(f*3.1)); q+=n*sd*uSlice*.012; cutLine=max(cutLine,1.-smoothstep(.0012,.0022+min(uSlice,.7)*.007,abs(d))); }
+    uv=q/vec2(asp,1.)+.5; cutLine*=step(.001,uSlice);
+  }
+  // RIN: tín hiệu hỏng, từng dải ngang nhảy lung tung.
+  if(uGlitch>0.){ float row=floor(uv.y*26.+h11(uTick)*9.); float g=h11(row+uTick*3.7); uv.x+=(g-.5)*uGlitch*.24*step(.62,h11(row*1.7+uTick)); uv=mix(uv,floor(uv*vec2(96.,54.))/vec2(96.,54.),step(.93,h11(floor(uv.x*8.)+row*3.+uTick))*step(.2,uGlitch)); }
   if(uZoom>.002){ vec3 s=vec3(0.); float j=h21(gl_FragCoord.xy); for(int i=0;i<10;i++){ float k=(float(i)+j)/10.; s+=texture2D(tCol,mix(uv,uCtr,k*uZoom)).rgb; } c=s*.1; }
   else c=texture2D(tCol,uv).rgb;
   if(uSplit>.0001){ vec2 d=(uv-uCtr)*uSplit; c.r=texture2D(tCol,uv+d).r; c.b=texture2D(tCol,uv-d).b; }
@@ -57,7 +67,7 @@ void main(){
   }
   // Domain Shift: painted backdrop behind the character mask, revealed by an ink tear.
   if(uDom>0.){
-    vec2 q=(uv-.5)*uDomT.z+.5+uDomT.xy; vec3 d=texture2D(tDom,clamp(q,vec2(.002),vec2(.998))).rgb;
+    vec2 q=(uv-.5)*uDomT.z+.5+uDomT.xy; vec3 d=texture2D(tDom,clamp(1.-abs(mod(q,2.)-1.),vec2(.002),vec2(.998))).rgb;
     float tear=vn(uv*vec2(7.,4.)+3.)*.55+vn(uv*vec2(23.,17.))*.15+distance(uv,vec2(.5))*.42;
     float limit=uDom*1.45; float rv=step(tear,limit); float body=step(.5,a.w);
     if(uInk>.5){ float v=step(.45,dot(d,vec3(.33))); d=vec3(uInk>1.5?1.-v:v); }
@@ -106,6 +116,24 @@ void main(){
     float rr=radial(uv,130.,.56,7.); m=mix(m,ink,rr*.9*smoothstep(.2,.48,distance(uv,vec2(.5))));
     c=mix(c,m,uManga);
   }
+  if(uGlitch>0.){ float s=uGlitch*.02; c.r=mix(c.r,texture2D(tCol,uv+vec2(s,0.)).r,.8); c.b=mix(c.b,texture2D(tCol,uv-vec2(s,0.)).b,.8); }
+  if(uStyle>.5&&uStyleK>0.){
+    float Ls=dot(c,vec3(.299,.587,.114)); vec2 px=gl_FragCoord.xy/uRes.y*1080.; vec3 m=c; float sat=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
+    if(uStyle<1.5){ // FUMI: thuỷ mặc, giấy dó và ba độ mực loang
+      float bd=step(.5,a.w); float wet=(vn(px*.012+3.)*.22+vn(px*.05)*.12-.17)*(1.-bd*.85); float l=mix(Ls*.75+.3,Ls*1.12,bd)+wet; vec3 paper=vec3(.955,.925,.845)-vn(px*.35)*.05-vn(px*vec2(.02,.4))*.03;
+      float ink=1.-smoothstep(.12,.2,l)*.42-smoothstep(.34,.42,l)*.33-smoothstep(.56,.68,l)*.25; m=mix(paper,vec3(.09,.06,.13),ink); m=mix(m,mix(m,uAccent*(.55+.75*Ls),.9),smoothstep(.36,.5,sat)*step(.16,Ls)*bd);
+    } else if(uStyle<2.5){ // SHIBU: pop-art, ba tông gắt và chấm halftone
+      vec3 q=floor(c*4.+.55)/4.; q=mix(vec3(dot(q,vec3(.33))),q,1.55); vec2 rp=mat2(.966,-.259,.259,.966)*px/9.; float dt=length(fract(rp)-.5); float shade=1.-smoothstep(.5,.72,Ls); m=mix(q,q*vec3(.62,.3,.36),(1.-smoothstep(shade*.62-.05,shade*.62+.05,dt))*.8);
+    } else if(uStyle<3.5){ // SENSEI: thời gian đứng, âm bản lan từ tâm rồi còn lại màu tro
+      float asp=uRes.x/uRes.y; float r=length((uv-uCtr)*vec2(asp,1.)); float R=uStyleK*2.2; float in_=step(r,R); float ring=step(abs(r-R),.05)+step(abs(r-R+.12),.018); float bd=step(.5,a.w); float Lg=pow(Ls,mix(.85,.55,bd)); vec3 gr=floor(vec3(Lg)*7.+.5)/7.*mix(vec3(.4,.6,.6),vec3(.86,1.,.95),bd)+vec3(.02,.05,.06); m=mix(c,mix(gr,1.-c.gbr,smoothstep(R-.5,R,r)*step(uStyleK,.98)),in_); m=mix(m,vec3(1.),min(ring,1.)*step(uStyleK,.98));
+    } else if(uStyle<4.5){ // REI: phiên toà, chỉ còn đen, đỏ, trắng ngà
+      float bd=step(.5,a.w); float l=mix(Ls*.95,Ls*1.3+.05,bd)+(vn(px*.6)-.5)*.05; m=l<.17?vec3(.05,.01,.03):(l<.4?mix(vec3(.05,.01,.03),uAccent*.78,step(.5,fract((px.x+px.y)/9.)+(l-.17)*2.2)):(l<.62?uAccent:vec3(1.,.95,.88))); if(bd>.5&&Ls>.17) m=mix(m,uAccent,step(.4,sat));
+    } else { // RIN: dương bản hỏng, cầu vồng hoá chất
+      float h=fract(Ls*1.6+uTick*.031+uv.x*.3); vec3 rb=.55+.45*cos(6.2831*(h+vec3(0.,.33,.67))); m=mix(c,rb*(.62+.8*Ls),.62);
+    }
+    c=mix(c,m,uStyle>2.5&&uStyle<3.5?1.:uStyleK);
+  }
+  c=mix(c,vec3(1.),cutLine);
   c=mix(c,vec3(dot(c,vec3(.299,.587,.114))),uGrey);
   c=mix(c,uFlashS.rgb,uFlashS.a);
   gl_FragColor=vec4(c,uCut>.5?ch:1.);
@@ -140,6 +168,11 @@ export class Pipeline {
     uDom: { value: 0 },
     tDom: { value: null as THREE.Texture | null },
     uDomT: { value: new THREE.Vector4(0, 0, 0.85, 0) },
+    uStyle: { value: 0 },
+    uStyleK: { value: 0 },
+    uSlice: { value: 0 },
+    uGlitch: { value: 0 },
+    uAccent: { value: new THREE.Vector3(0.9, 0.12, 0.16) },
     uManga: { value: 0 },
     uMangaC: { value: new THREE.Vector3(1, 0.5, 0.2) },
     uCtr: { value: new THREE.Vector2(0.5, 0.5) },

@@ -5,7 +5,8 @@ import { Kit } from './classroom';
 import type { Unit } from './fight';
 import { FIGHTERS } from './fighters';
 import { INK_BLUE, INK_PINK, INK_RED, INK_WHITE, INK_YELLOW, type RGB } from './fx';
-import { Flurry, RIG, applyRig, type Rig } from './cine';
+import { FullStop, IaiShow, Roulette, TimeStop } from './acts';
+import { RIG, applyRig, type Rig } from './cine';
 import { G, GLSL_COMMON } from './glsl';
 import { envMaterial } from './materials';
 import { COMPASS, makeAfro, makeFlask, makePhone } from './props';
@@ -49,10 +50,6 @@ abstract class Ult extends Show {
     const style = STYLE[this.A.def.id];
     applyRig(this.A.c, { ...style[i % style.length], dark: undefined }, this.w.dir.cam);
     applyRig(this.D.c, { ...style[(i + 2) % style.length], dark: undefined }, this.w.dir.cam);
-  }
-  protected cut(name: boolean) {
-    const { w, A } = this;
-    if (name) w.onBanner({ kind: 'title', name: L(...A.def.u.name), sub: L(...A.def.subj), col: A.def.col });
   }
 }
 
@@ -165,15 +162,15 @@ class GeoUlt extends Ult {
       room.fur.blast(O, 8, 6, rng);
       compass.visible = false;
     });
-    this.at(6.05, () => { hero.place(H.x, H.z, -0.85); hero.play('shoulder', { fade: 0 }); hero.setFace('smug', true); });
+    this.at(6.05, () => { hero.place(H.x, H.z, -0.85); hero.play('sh_sheath', { fade: 0 }); hero.setFace('smug', true); });
     this.at(6.28, () => { foe.play('down', { fade: 0 }); foe.place(1.35, -0.4, 1.1); fx.smoke(V(1.35, 0, -0.4), 10, { spread: 2.2, size: 0.3 }); snd.ruler(0.5); });
     this.at(6.5, () => { w.onBanner({ kind: 'qed' }); snd.stamp(); w.dir.shake(0.13); w.hitstop(3); });
     this.at(0.01, () => w.domains.set('geometry', V(0, 0, 0)));
     this.at(0.8, () => w.domains.set(null));
     this.at(4.95, () => { w.setProofStage(false); w.domains.set('geometry', O); });
     this.at(6.05, () => w.domains.set(null));
-    this.insert(4.93, () => new Flurry(w, A, D));
-    this.begin();
+    this.insert(4.93, () => new IaiShow(w, A, D));
+    this.begin(0.8);
   }
   protected tick(t: number, dt: number) {
     const { compass, fx } = this.w;
@@ -344,8 +341,8 @@ class LitUlt extends Ult {
     this.at(7.62, () => { w.onBanner({ kind: 'grade', q: L('Khi viết đoạn này, tác giả đang nghĩ gì?', 'What was the author thinking?'), a: L('Hạn nộp bài.', 'The deadline.'), score: '0' }); snd.stamp(); w.dir.shake(0.08); });
     this.at(0.01, () => w.domains.set('literature', V(0, 0, 0)));
     this.at(7.34, () => w.domains.set(null));
-    this.insert(6.23, () => new Flurry(w, A, D));
-    this.begin();
+    this.insert(6.23, () => new FullStop(w, A, D));
+    this.begin(1.15);
   }
   protected tick(t: number) {
     const { pipe, bubble, pen, room } = this.w;
@@ -435,10 +432,8 @@ class PeUlt extends Ult {
     hero.setFace('calm', true);
     this.solo(A);
     w.bg(1, dark(A.def.rgb, 0.2), [1, 0.62, 0.2]);
-    this.cut(true);
-    this.at(0.4, () => { snd.whistle(0.5); w.flash(0.7); w.dir.punch(0.12); w.zoom(0.14); fx.text('TWEEEET!', { at: hero.head(V()).add(V(0.05, 0.26, -0.35)), size: 0.17, a: INK_YELLOW[0], b: INK_YELLOW[1], yaw: 0, life: 0.5, grow: 0.3 }); });
     // 2 · Bật nhảy xuyên trần
-    this.at(0.95, () => { this.solo(null); w.bg(0); w.onBanner(null); hero.play('spikeW', { fade: 0, restart: true }); hero.setFace('shout', true); ball.visible = true; ball.scale.setScalar(0.5); snd.dash(); fx.smoke(V(0, 0, 1.9), 12, { ring: true, spread: 6.4, size: 0.24, life: 0.6 }); fx.ring(V(0, 0, 1.9), 3, 0.4); fx.crack(V(0, 0, 1.9), 1.4, 3); foe.play('guard', { fade: 0 }); foe.setFace('shock', true); });
+    this.at(0.95, () => { this.solo(A); w.bg(0); w.onBanner(null); hero.play('sb_jump', { fade: 0, restart: true }); hero.setFace('shout', true); ball.visible = true; ball.scale.setScalar(0.5); snd.dash(); fx.smoke(V(0, 0, 1.9), 12, { ring: true, spread: 6.4, size: 0.24, life: 0.6 }); fx.ring(V(0, 0, 1.9), 3, 0.4); fx.crack(V(0, 0, 1.9), 1.4, 3); foe.play('guard', { fade: 0 }); foe.setFace('shock', true); });
     this.at(1.55, () => { snd.crash(); w.dir.shake(0.5); w.lines(0.8); fx.cubesBurst(V(0, 4, 1.5), 46, 6, [[0.9, 0.88, 0.84], [0.8, 0.76, 0.7]], 0.2); fx.smoke(V(0, 3.9, 1.5), 14, { spread: 4, size: 0.5, up: -0.6 }); });
     // 3 · Ngoài trời
     this.at(1.8, () => { fx.clear(); w.setExterior(true); fx.smoke(V(0, 14, -18), 22, { spread: 7, size: 1.9, up: 5, life: 1.6 }); fx.cubesBurst(V(0, 14, -18), 50, 13, undefined, 0.5); snd.boom(); w.dir.shake(0.6); ball.scale.setScalar(3.4); });
@@ -483,6 +478,7 @@ class PeUlt extends Ult {
       fx.clear();
       w.setExterior(false);
       hero.root.visible = false;
+      this.solo(D);
       foe.place(0, -2.2, 0);
       foe.play('stand', { fade: 0, restart: true });
       foe.setFace('pain', true);
@@ -505,7 +501,7 @@ class PeUlt extends Ult {
       foe.setFace('sleep', true);
       hero.root.visible = true;
       hero.place(-1.7, -1.6, 1.1);
-      hero.play('cheer', { fade: 0, restart: true });
+      hero.play('sb_awaken', { fade: 0, restart: true });
       hero.setFace('joy', true);
       fx.smoke(V(0, 0, -2.6), 10, { ring: true, spread: 5.4, size: 0.24, life: 0.6 });
       fx.crack(V(0, 0, -2.3), 1.7, 4);
@@ -520,8 +516,7 @@ class PeUlt extends Ult {
     this.at(0.95, () => w.domains.set(null));
     this.at(6.0, () => w.domains.set('pe', V(0, 0, 0)));
     this.at(6.95, () => w.domains.set(null));
-    this.insert(5.98, () => new Flurry(w, A, D));
-    this.begin();
+    this.begin(0.95);
   }
   private ballY(t: number) {
     return lerp(46, 14, Math.pow(seg(t, 4.5, 5.15), 1.6));
@@ -601,14 +596,13 @@ class ChemUlt extends Ult {
       { t: 6.0, cam: (s, u) => { s.p.set(0, 1.32, lerp(3.5, 3.2, u)); s.l.set(0, 1.12, 0); s.fov = 42; s.roll = 0; } },
     ];
     // 1 · Kính bảo hộ (đeo trên trán, tức là không đeo)
-    hero.play('gPocket', { fade: 0, restart: true });
+    hero.play('ri_idle', { fade: 0, restart: true });
     hero.setFace('joy', true);
     this.solo(A);
     w.bg(1, [0.02, 0.12, 0.07], A.def.rgb);
-    this.cut(true);
     this.at(0.4, () => { snd.glint(); w.dir.punch(0.12); fx.flare(rel(hero, 0.07, 0.12, 0.13), 0.09, [0.8, 1, 0.6]); });
     // 2 · Đổ
-    this.at(1.0, () => { this.solo(null); w.bg(0); hero.play('pour', { fade: 0, restart: true }); hero.setFace('smug', true); snd.gulp(); w.onBanner({ kind: 'problem', no: L('Bước 1', 'Step 1'), text: L('Đọc kỹ nội quy phòng thí nghiệm.', 'Read the lab safety rules carefully.') }); });
+    this.at(1.0, () => { this.solo(null); w.bg(0); hero.play('ri_pourmad', { fade: 0, restart: true }); hero.setFace('smug', true); snd.gulp(); w.onBanner({ kind: 'problem', no: L('Bước 1', 'Step 1'), text: L('Đọc kỹ nội quy phòng thí nghiệm.', 'Read the lab safety rules carefully.') }); });
     [1.2, 1.45, 1.7, 1.95, 2.2, 2.45].forEach((t, i) => this.at(t, () => { snd.fizz(); const p = hero.bone('haL', V()).add(V(0, 0.12, 0)); fx.smoke(p, 5, { spread: 0.9, size: 0.13, up: 1.6, col: cols[i % 4], life: 0.8 }); fx.flare(p, 0.18, cols[i % 4]); }));
     this.at(1.95, () => w.onBanner({ kind: 'problem', no: L('Bước 2', 'Step 2'), text: L('Bỏ qua bước 1.', 'Skip step 1.') }));
     // 3 · Im lặng
@@ -630,9 +624,10 @@ class ChemUlt extends Ult {
       w.dir.shake(0.9);
       w.slow(0.5, 0.7);
       const F: RGB = [1, 0.74, 0.42];
-      for (let i = 0; i < 8; i++) fx.smoke(V(0, 12 + i * 2.2, -14), 3, { spread: 2.6, size: 3.1, up: 1.4, life: 4, col: F });
-      fx.smoke(V(0, 30, -14), 26, { ring: true, spread: 26, size: 5.2, up: 2.4, life: 4, col: [1, 0.82, 0.55] });
-      fx.smoke(V(0, 33, -14), 14, { spread: 14, size: 6, up: 5, life: 4, col: [0.8, 1, 0.7] });
+      void F;
+      w.glitch(0.8, 0.25);
+      fx.mesh('mushroom', { at: V(0, 6, -16), rot: [0, 0, 0], line: 5, life: 2.6, melt: 0.85, s: (k) => { const q = ease.outExpo(clamp(k * 1.6)); return [q * 6.6 + k * 1.4, q * 7.4 + k * 2, q * 6.6 + k * 1.4]; }, tick: (m, _k, t) => (m.obj.rotation.z = Math.sin(t * 5) * 0.04) });
+      fx.smoke(V(0, 8, -12), 12, { ring: true, spread: 18, size: 3, up: 1, life: 2, col: [0.8, 1, 0.7] });
       fx.smoke(V(0, 1, -9), 22, { ring: true, spread: 26, size: 2.8, up: 1.4, life: 2.6 });
       fx.cubesBurst(V(0, 13, -16), 100, 20, undefined, 0.8);
       fx.ring(V(0, 0.1, -10), 26, 0.9, [1, 0.9, 0.6]);
@@ -664,8 +659,8 @@ class ChemUlt extends Ult {
     this.at(7.5, () => { w.onBanner({ kind: 'grade', q: L('Kết quả thí nghiệm', 'Experiment result'), a: L('Có phản ứng.', 'It reacted.'), score: '0' }); snd.stamp(); w.dir.shake(0.1); });
     this.at(0.01, () => w.domains.set('chemistry', V(0, 0, 0)));
     this.at(4.33, () => w.domains.set(null));
-    this.insert(4.3, () => new Flurry(w, A, D));
-    this.begin();
+    this.insert(4.3, () => new Roulette(w, A, D));
+    this.begin(1.9);
     const end = this.onEnd;
     void end;
   }
@@ -725,7 +720,6 @@ class MomUlt extends Ult {
     // 1 · Gọi điện
     hero.play('phone', { fade: 0, restart: true });
     hero.setFace('smug', true);
-    this.cut(true);
     snd.phone();
     this.at(0.8, () => w.onBanner({ kind: 'say', who: A.def.name, text: L('Alo, cô ơi. Con cô lại đánh nhau ạ.', 'Hello, ma’am? Your kid is fighting again.') }));
     // 2 · Hồn lìa khỏi xác
@@ -792,7 +786,6 @@ class MomUlt extends Ult {
     this.at(2.3, () => w.domains.set(null));
     this.at(5.95, () => w.domains.set('discipline', V(0, 0, 0)));
     this.at(6.69, () => w.domains.set(null));
-    this.insert(6.66, () => new Flurry(w, A, D));
     this.begin();
   }
   protected tick(t: number) {
@@ -865,7 +858,6 @@ class RollUlt extends Ult {
     hero.u.uDark.value = 0.55;
     this.solo(A);
     w.bg(1, [0.02, 0.07, 0.05], [0.16, 0.5, 0.36]);
-    this.cut(true);
     this.at(0.4, () => { snd.glint(); w.dir.punch(0.1); if (A.a.glasses) A.a.glasses.glint.value = 1; fx.flare(rel(hero, 0.07, 0.03, 0.15), 0.1, [1, 1, 1]); });
     // 2 · Ngón tay rà sổ
     this.at(1.0, () => { hero.u.uDark.value = 0; hero.root.visible = false; w.onBanner(null); w.bg(3, [0.05, 0.1, 0.09], [0.12, 0.26, 0.21]); this.sheet.visible = true; pen.visible = true; pen.scale.setScalar(0.5); snd.setMood('silent'); w.onBanner({ kind: 'say', who: L('Thầy', 'Teacher'), text: L('Hôm nay gọi ai nhỉ…', 'Whom shall I call today…') }); });
@@ -873,26 +865,9 @@ class RollUlt extends Ult {
     // 3 · Trúng số
     this.at(3.1, () => { this.solo(D); this.sheet.visible = false; pen.visible = false; w.onBanner({ kind: 'say', who: L('Thầy', 'Teacher'), text: L(`Mời em ${me} lên bảng.`, `${me}. To the board.`) }); w.bg(1, [0.03, 0.03, 0.05], [0.95, 0.96, 1]); foe.play('panic', { fade: 0 }); foe.setFace('shock', true); arm(D, false); snd.gong(); fx.text('!?', { at: rel(foe, 0.24, 0.14, 0.05), size: 0.11, a: INK_WHITE[0], b: INK_RED[1], life: 0.7, yaw: 0 }); });
     // 4 · Một trăm viên phấn
-    this.at(3.95, () => { this.solo(null); w.bg(0); w.onBanner(null); hero.play('cast', { fade: 0, restart: true }); this.chalks.visible = true; foe.yaw = 0; foe.play('stand', { fade: 0 }); w.pipe.p.uDesat.value = 0.25; });
+    this.at(3.95, () => { this.solo(null); w.bg(0); w.onBanner(null); hero.play('se_dio', { fade: 0, restart: true }); this.chalks.visible = true; foe.yaw = 0; foe.play('stand', { fade: 0 }); w.pipe.p.uDesat.value = 0.25; });
     [4.05, 4.3, 4.55, 4.8].forEach((t) => this.at(t, () => snd.glint()));
     this.at(5.0, () => snd.suck(0.35));
-    // 5 · Xả
-    this.at(5.35, () => { w.pipe.p.uDesat.value = 0; hero.play('throw', { fade: 0, restart: true }); foe.play('hurt1', { fade: 0 }); foe.setFace('pain', true); snd.snipe(); w.lines(0.9); w.dir.shake(0.5); });
-    [5.5, 5.72, 5.94, 6.16].forEach((t, i) => this.at(t, () => {
-      const p = V(rng.range(-0.3, 0.3), rng.range(0.7, 1.6), -3.2);
-      snd.snipe();
-      snd.punch(0.8);
-      w.dir.shake(0.5);
-      fx.burst(p, 0.8, [1, 0.95, 0.85]);
-      fx.smoke(p, 4, { spread: 3.4, size: 0.2, tone: 1, life: 0.6 });
-      fx.streaks(p, 18, 12, undefined, V(0, 0.1, -1));
-      foe.play(i % 2 ? 'hurt1' : 'hurt2', { fade: 0, restart: true });
-      if (i === 3) {
-        w.impact([2, 1, 2], p);
-        snd.boom();
-        fx.text('RATATATA!', { at: V(-0.3, 2.35, -3.4), size: 0.34, a: INK_WHITE[0], b: INK_RED[1], life: 0.6, grow: 0.3 });
-      }
-    }));
     // 6 · Dính bảng
     this.at(6.75, () => {
       this.chalks.visible = false;
@@ -910,8 +885,12 @@ class RollUlt extends Ult {
     this.at(8.0, () => w.onBanner({ kind: 'say', who: L('Thầy', 'Teacher'), text: L('Không điểm. Về chỗ.', 'Zero. Sit down.') }));
     this.at(0.01, () => w.domains.set('teacher', V(0, 0, 0)));
     this.at(6.72, () => w.domains.set(null));
-    this.insert(5.3, () => new Flurry(w, A, D));
-    this.begin();
+    this.insert(5.3, () => {
+      this.chalks.visible = false;
+      this.t = 6.7;
+      return new TimeStop(w, A, D);
+    });
+    this.begin(1);
   }
   /** Ngòi bút trượt xuống danh sách, chậm dần rồi dừng đúng tên nạn nhân. */
   private penY(t: number) {

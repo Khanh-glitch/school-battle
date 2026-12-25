@@ -69,4 +69,12 @@ export class Actor {
   }
 }
 
-export const IDLE: Record<FighterId, ClipName> = { shino: 'guard', fumi: 'gBrush', shibu: 'gFist', rin: 'gPocket', rei: 'gHammer', sensei: 'gLazy' };
+/** Tiền tố clip Blender của từng tướng. */
+export const PRE = { shino: 'sh', fumi: 'fu', shibu: 'sb', rin: 'ri', rei: 're', sensei: 'se' } as const satisfies Record<FighterId, string>;
+export type Slot = 'idle' | 'run' | 'dash' | 'jump' | 'cdash' | 'sign' | 'awaken';
+export const own = (id: FighterId, slot: Slot): ClipName => `${PRE[id]}_${slot}`;
+export const IDLE: Record<FighterId, ClipName> = { shino: 'sh_idle', fumi: 'fu_idle', shibu: 'sb_idle', rin: 'ri_idle', rei: 're_idle', sensei: 'se_idle' };
+/** Nạp Overdrive: thầy ngồi ghế tưởng tượng, Shibu chạy tại chỗ, Rin pha bừa… */
+export const CHARGE: Record<FighterId, ClipName> = { shino: 'sh_sign', fumi: 'fu_swoon', shibu: 'sb_idle', rin: 'ri_pourmad', rei: 're_idle', sensei: 'se_sit' };
+export const WIN: Record<FighterId, ClipName> = { shino: 'sh_sheath', fumi: 'fu_swoon', shibu: 'sb_awaken', rin: 'laugh', rei: 're_sign', sensei: 'se_sit' };
+export const TOSS: Record<FighterId, ClipName> = { shino: 'sh_n1', fumi: 'fu_o1', shibu: 'sb_o1', rin: 'ri_o2', rei: 're_point', sensei: 'se_n1' };

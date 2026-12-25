@@ -4,7 +4,7 @@ _Concept · Combat · Animation · Art/Tech Blueprint · bản dựng web (verti
 
 ## 0. Đọc trước: cái gì đã làm, cái gì chưa
 
-Bản đang chạy là nâng cấp trực tiếp trên codebase school-battle (React + Three.js). Môi trường dựng không có Unreal Engine hay Blender, nên KHÔNG có file UE5/Blender nào. Bản web đóng vai trò previz chơi được: frame data, cửa sổ cancel, danh sách cú máy và rig ánh sáng trong đó là đặc tả để port sang UE5.
+Bản đang chạy là nâng cấp trực tiếp trên codebase school-battle, nay chạy trong Next.js + Three.js. 130 clip chuyển động và 24 mesh hiệu ứng được dựng bằng Blender 5 (thư mục blender/, chạy lại được bằng script). Chưa có project UE5: repo chỉ kèm FBX animation và một script nhập, cả hai chưa được mở thử trong Unreal Editor.
 
 | Hạng mục | Trạng thái trong bản web |
 |---|---|
@@ -13,7 +13,8 @@ Bản đang chạy là nâng cấp trực tiếp trên codebase school-battle (R
 | 5 thủ pháp điện ảnh CC2 và Secret Technique Finish Screen | Đã làm, đã soi bằng ảnh chụp từng khung |
 | UI và nội dung 100% tiếng Anh | Đã làm (riêng tài liệu này viết tiếng Việt cho đội phát triển) |
 | Leader Change / Support (brief ghi tuỳ chọn) | Chưa làm |
-| Netcode rollback, Steam, tích hợp UE5/Blender | Chưa làm |
+| Animation và mesh VFX từ Blender, bản sắc riêng từng tướng | Đã làm, xem docs/SIGNATURE.md |
+| Netcode rollback, Steam, project UE5 | Chưa làm |
 | Cân bằng và cảm giác tay; hiệu năng trên GPU thật | Chưa kiểm chứng: mới chạy tự động bằng trình duyệt headless dựng hình bằng phần mềm |
 
 

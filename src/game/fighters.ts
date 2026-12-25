@@ -80,14 +80,6 @@ export interface FighterDef {
 
 const A = (clip: ClipName, su: number, rec: number, dmg: number, o: Partial<Atk> = {}): Atk => ({ clip, su, rec, dmg, stop: 3, stun: 24, kb: 1.5, reach: 2, lvl: 0, step: 2.6, guard: 9, uni: 3, ...o });
 
-const S1: Slash = { from: -2.2, arc: 3.4, roll: -0.42 };
-const S2: Slash = { from: 2, arc: -3.3, roll: 0.2 };
-const SUP: Slash = { from: -1.4, arc: 2.6, roll: 1.35 };
-const SDN: Slash = { from: 1.5, arc: -2.9, roll: 1.5, w: 0.44 };
-const SLOW: Slash = { from: -1.9, arc: 3.6, roll: 0.02, y: 0.32, r: 1.05 };
-const KR: Slash = { from: -1.7, arc: 2.5, roll: 0.1, r: 0.95, w: 0.22, y: 1.3 };
-const KLf: Slash = { from: 1.7, arc: -2.5, roll: -0.1, r: 0.95, w: 0.22, y: 1.1 };
-
 /** Golden-zone hit: longer stun so jutsu / ultimate cancels connect. */
 const G3: Partial<Atk> = { lvl: 1, stun: 34, stop: 4, uni: 5 };
 /** Ender: heavy, knocks away / slams. */
@@ -102,11 +94,11 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     quote: ['', 'Therefore, point P must stop.'],
     col: '#2f7dff', dark: '#0d1f5c', rgb: [0.3, 0.62, 1], fx: 'blade', words: ['SLASH!', 'SHING!', 'CRACK!'], speed: 5.3, hp: 1000, stats: [3, 3, 4, 4],
     moves: {
-      open: [A('atk1', 6, 18, 24, { slash: S1, smear: 'armR' }), A('atk2', 6, 18, 24, { slash: S2, smear: 'armR' })],
-      n: [A('atk1', 6, 18, 28, { ...G3, slash: { ...S1, roll: 0.3 }, smear: 'armR' }), A('thrustQ', 5, 20, 34, { ...G3, reach: 2.7, smear: 'armR' }), A('atk4', 22, 44, 62, { ...NE, slam: true, slash: SDN, reach: 2.3 })],
-      u: [A('atk3', 6, 20, 28, { ...G3, slash: SUP, smear: 'armR' }), A('thrustQ', 5, 20, 30, { ...G3, reach: 2.7 }), A('kickUp', 6, 26, 44, { ...UE, slash: { ...SUP, r: 1, w: 0.24 }, smear: 'legR' })],
-      d: [A('sweep', 6, 22, 28, { ...G3, slash: SLOW, smear: 'legR' }), A('atk2', 6, 18, 30, { ...G3, slash: S2 }), A('hamSlamQ', 7, 34, 58, { ...DE, slash: SDN, reach: 2.3 })],
-      air: [A('air1', 5, 16, 22, { slash: S1 }), A('air2', 5, 16, 22, { slash: S2 }), A('air1', 5, 16, 24, { ...G3, slash: { ...S1, roll: 0.35 } }), A('air3', 13, 32, 52, { ...END, slam: true, slash: SDN })],
+      open: [A('sh_o1', 6, 18, 24), A('sh_o2', 6, 18, 24)],
+      n: [A('sh_n1', 6, 18, 28, { ...G3, reach: 2.7 }), A('sh_n2', 6, 21, 34, { ...G3, reach: 2.9 }), A('sh_n3', 22, 44, 62, { ...NE, slam: true, reach: 2.7 })],
+      u: [A('sh_u1', 6, 21, 28, G3), A('sh_n2', 6, 20, 30, { ...G3, reach: 2.8 }), A('sh_u3', 6, 26, 44, UE)],
+      d: [A('sh_d1', 6, 22, 28, G3), A('sh_o2', 6, 18, 30, G3), A('sh_d3', 8, 34, 58, { ...DE, reach: 2.3 })],
+      air: [A('sh_a1', 5, 16, 22), A('sh_a2', 5, 16, 22), A('sh_a1', 5, 16, 24, G3), A('sh_a4', 13, 32, 52, { ...END, slam: true })],
     },
     routes: ['Proof by Contradiction', 'Ascending Theorem', 'Perpendicular Drop'],
     k: { name: ['Điểm P', 'Point P'], desc: ['', 'Chalks square ABCD around the foe. Caught inside, they become point P and must run its edges.'], cd: 5, icon: 'P' },
@@ -123,11 +115,11 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     quote: ['', 'What did the author mean? Whatever I say.'],
     col: '#9a4dff', dark: '#2c1254', rgb: [0.72, 0.42, 1], fx: 'ink', words: ['SPLOOSH!', 'SWISH!', 'SPLAT!'], speed: 5, hp: 960, stats: [4, 2, 5, 4],
     moves: {
-      open: [A('atk2', 6, 20, 28, { slash: S2, reach: 2.35 }), A('atk1', 6, 20, 28, { slash: S1, reach: 2.35 })],
-      n: [A('ham2', 7, 22, 34, { ...G3, slash: { ...S2, roll: -0.35 }, reach: 2.45, smear: 'armR' }), A('ham1', 7, 22, 34, { ...G3, slash: S1, reach: 2.45, smear: 'armR' }), A('atk4', 22, 46, 70, { ...NE, slam: true, slash: SDN, reach: 2.6 })],
-      u: [A('ham1', 7, 22, 30, { ...G3, slash: S1, reach: 2.4 }), A('atk3', 6, 20, 30, { ...G3, slash: SUP, reach: 2.4 }), A('hamUp', 7, 28, 48, { ...UE, slash: SUP, reach: 2.4 })],
-      d: [A('sweep', 6, 22, 30, { ...G3, slash: { ...SLOW, r: 1.2 }, reach: 2.4, el: 'slick' }), A('ham2', 7, 22, 32, { ...G3, slash: S2, reach: 2.4 }), A('hamSlam', 25, 50, 66, { ...DE, slash: SDN, reach: 2.6 })],
-      air: [A('air2', 5, 18, 26, { slash: S2, reach: 2.3 }), A('air1', 5, 18, 26, { slash: S1, reach: 2.3 }), A('air2', 5, 18, 28, { ...G3, slash: { ...S2, roll: -0.3 }, reach: 2.3 }), A('air3', 13, 32, 56, { ...END, slam: true, slash: SDN })],
+      open: [A('fu_o1', 6, 20, 24, { reach: 2.3 }), A('fu_o2', 6, 20, 24, { reach: 2.3 })],
+      n: [A('fu_n1', 6, 20, 28, { ...G3, reach: 2.5 }), A('fu_n2', 6, 21, 30, { ...G3, reach: 2.5 }), A('fu_n3', 22, 50, 64, { ...NE, slam: true, reach: 2.7 })],
+      u: [A('fu_u1', 6, 20, 27, { ...G3, reach: 2.3 }), A('fu_u2', 7, 21, 29, { ...G3, reach: 2.3 }), A('fu_u3', 6, 27, 44, { ...UE, reach: 2.4 })],
+      d: [A('fu_d1', 7, 22, 28, { ...G3, reach: 2.6, el: 'slick' }), A('fu_n1', 6, 20, 28, { ...G3, reach: 2.4 }), A('fu_d3', 7, 34, 58, { ...DE, reach: 2.5, el: 'slick' })],
+      air: [A('fu_a1', 5, 17, 22), A('fu_a2', 6, 17, 22), A('fu_a1', 5, 17, 24, G3), A('fu_a4', 13, 32, 52, { ...END, slam: true })],
     },
     routes: ['Run-on Sentence', 'Rising Action', 'Footnote Drop'],
     k: { name: ['Đọc chậm', 'Slow Reading'], desc: ['', 'Reads a model essay in monotone. The foe dozes off. Pop the snot bubble for huge damage.'], cd: 7, icon: 'Zz' },
@@ -144,11 +136,11 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     quote: ['', 'Warm-up done. Your face is next.'],
     col: '#ff7a1a', dark: '#5c1f05', rgb: [1, 0.56, 0.2], fx: 'fist', words: ['WHAM!', 'POW!', 'BAM!'], speed: 6, hp: 940, stats: [3, 5, 2, 3],
     moves: {
-      open: [A('jab', 4, 13, 18, { reach: 1.75, stop: 3, smear: 'armL' }), A('cross', 5, 14, 20, { reach: 1.75, stop: 3, smear: 'armR' })],
-      n: [A('kick1', 6, 17, 28, { ...G3, slash: KR, reach: 1.95, smear: 'legR' }), A('kick2', 7, 19, 30, { ...G3, slash: KLf, reach: 1.95, smear: 'legL' }), A('axe', 22, 42, 58, { ...NE, slam: true, slash: { ...SDN, r: 1, w: 0.3 }, smear: 'legR' })],
-      u: [A('knee', 5, 18, 28, { ...G3, reach: 1.8, smear: 'legR' }), A('cross', 5, 15, 24, { ...G3, reach: 1.8, smear: 'armR' }), A('kickUp', 6, 26, 44, { ...UE, slash: { ...SUP, r: 1, w: 0.24 }, reach: 1.95, smear: 'legR' })],
-      d: [A('sweep', 6, 22, 26, { ...G3, slash: SLOW, smear: 'legR' }), A('kick1', 6, 17, 28, { ...G3, slash: KR, smear: 'legR' }), A('stomp', 11, 34, 56, { ...DE, reach: 2, smear: 'legR' })],
-      air: [A('airK1', 5, 14, 19, { slash: KR }), A('airK2', 5, 14, 19, { slash: KLf }), A('airK1', 5, 14, 20, { ...G3, slash: KR }), A('spike', 14, 32, 54, { ...END, slam: true, slash: SDN })],
+      open: [A('sb_o1', 5, 14, 20, { reach: 1.95 }), A('sb_o2', 5, 14, 20, { reach: 1.95 })],
+      n: [A('sb_n1', 6, 18, 26, { ...G3, reach: 1.95 }), A('sb_n2', 5, 20, 28, { ...G3, reach: 2.1 }), A('sb_n3', 22, 48, 62, { ...NE, reach: 2.4 })],
+      u: [A('sb_u1', 5, 16, 24, { ...G3, reach: 1.8 }), A('sb_u2', 6, 21, 28, { ...G3, reach: 2 }), A('sb_u3', 6, 27, 46, { ...UE, reach: 1.9 })],
+      d: [A('sb_d1', 6, 20, 25, { ...G3, reach: 2 }), A('sb_d2', 5, 17, 27, { ...G3, reach: 1.9 }), A('sb_d3', 7, 34, 58, { ...DE, reach: 2.1 })],
+      air: [A('sb_a1', 5, 14, 20), A('sb_a2', 5, 15, 20), A('sb_a3', 5, 15, 22, G3), A('sb_a4', 14, 32, 54, { ...END, slam: true })],
     },
     routes: ['100-Metre Sprint', 'High Jump', 'Hurdle Stomp'],
     k: { name: ['Tuýt!', 'Whistle!'], desc: ['', 'Blow the whistle. Anyone in earshot must do jumping jacks, even mid-fight.'], cd: 8, icon: '♪' },
@@ -165,11 +157,11 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     quote: ['', 'What if I pour this into that?'],
     col: '#25c26a', dark: '#07391f', rgb: [0.4, 1, 0.5], fx: 'chem', words: ['BOOM!', 'GLOOP!', 'FIZZ!'], speed: 5.3, hp: 940, stats: [3, 3, 4, 5],
     moves: {
-      open: [A('lazyKick', 6, 17, 24, { reach: 2, smear: 'legR' }), A('cross', 5, 15, 22, { reach: 1.85 })],
-      n: [A('kick2', 7, 19, 30, { ...G3, slash: KLf, smear: 'legL' }), A('upper', 6, 20, 30, { ...G3, smear: 'armR' }), A('throw', 5, 30, 56, { ...NE, slam: true, reach: 2.45, el: 'fire' })],
-      u: [A('knee', 5, 18, 26, { ...G3, smear: 'legR' }), A('kick1', 6, 17, 28, { ...G3, slash: KR, smear: 'legR' }), A('upper', 6, 26, 44, { ...UE, slash: { ...SUP, r: 0.95, w: 0.26 } })],
-      d: [A('sweep', 6, 22, 26, { ...G3, slash: SLOW, el: 'slick' }), A('cross', 5, 15, 26, { ...G3 }), A('hamSlamQ', 7, 34, 54, { ...DE, reach: 2.2, el: 'shock' })],
-      air: [A('airK1', 5, 15, 21, { slash: KR }), A('air2', 5, 16, 21, { slash: S2 }), A('airK2', 5, 15, 22, { ...G3, slash: KLf }), A('spike', 14, 32, 52, { ...END, slam: true, slash: SDN, el: 'fire' })],
+      open: [A('ri_o1', 6, 18, 24, { reach: 2 }), A('ri_o2', 6, 18, 22, { reach: 2.15 })],
+      n: [A('ri_n1', 7, 20, 30, { ...G3, reach: 2.2 }), A('ri_n2', 6, 20, 30, { ...G3, reach: 2.1 }), A('ri_n3', 6, 38, 56, { ...NE, slam: true, reach: 2.45, el: 'fire' })],
+      u: [A('ri_u1', 6, 22, 26, G3), A('ri_u2', 6, 20, 28, G3), A('ri_u3', 6, 28, 44, { ...UE, el: 'fire' })],
+      d: [A('ri_d1', 6, 22, 26, { ...G3, el: 'slick' }), A('ri_n2', 6, 18, 26, G3), A('ri_d3', 7, 34, 54, { ...DE, reach: 2.2, el: 'shock' })],
+      air: [A('ri_a1', 6, 16, 21), A('ri_a2', 6, 16, 21), A('ri_a1', 6, 16, 22, G3), A('ri_a4', 14, 32, 52, { ...END, slam: true, el: 'fire' })],
     },
     routes: ['Chain Reaction', 'Exothermic Rise', 'Precipitate'],
     k: { name: ['Đổ đại', 'Just Pour It'], desc: ['', 'Throws a flask. Random reaction: blast, foam, laughing fit, shrinking or reversed controls.'], cd: 4, icon: '?!' },
@@ -186,11 +178,11 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     quote: ['', 'School rule 14: you lose.'],
     col: '#e6203a', dark: '#4d0713', rgb: [1, 0.3, 0.32], fx: 'stamp', words: ['STAMP!', 'CLANG!', 'BAM!'], speed: 4.8, hp: 1100, stats: [5, 1, 4, 5],
     moves: {
-      open: [A('ham1', 7, 22, 34, { slash: S1, reach: 2.3, stop: 4, lvl: 1, guard: 16 }), A('ham2', 7, 22, 34, { slash: S2, reach: 2.3, stop: 4, lvl: 1, guard: 16 })],
-      n: [A('ham1', 7, 22, 38, { ...G3, slash: { ...S1, roll: 0.2 }, reach: 2.3, guard: 18, smear: 'armR' }), A('thrustQ', 5, 22, 36, { ...G3, reach: 2.6, guard: 18 }), A('hamSlam', 25, 52, 82, { ...NE, slam: true, slash: SDN, reach: 2.6, guard: 90 })],
-      u: [A('ham2', 7, 22, 36, { ...G3, slash: S2, reach: 2.3, guard: 16 }), A('upper', 6, 20, 32, { ...G3, reach: 2 }), A('hamUp', 7, 30, 56, { ...UE, slash: SUP, reach: 2.4, guard: 30 })],
-      d: [A('sweep', 6, 24, 34, { ...G3, slash: { ...SLOW, r: 1.2 }, reach: 2.3 }), A('ham1', 7, 22, 36, { ...G3, slash: S1, reach: 2.3 }), A('hamSlam', 25, 52, 74, { ...DE, slash: SDN, reach: 2.6, guard: 70 })],
-      air: [A('air1', 5, 20, 30, { slash: S1, stop: 4 }), A('air2', 5, 20, 30, { slash: S2, stop: 4 }), A('air1', 5, 20, 32, { ...G3, slash: S1 }), A('air3', 13, 34, 64, { ...END, slam: true, slash: SDN, guard: 40 })],
+      open: [A('re_o1', 7, 22, 34, { reach: 2.3, stop: 5, lvl: 1, guard: 16 }), A('re_o2', 7, 22, 34, { reach: 2.3, stop: 5, lvl: 1, guard: 16 })],
+      n: [A('re_n1', 7, 22, 38, { ...G3, reach: 2.2, guard: 18, stop: 5 }), A('re_n2', 6, 25, 36, { ...G3, reach: 2.9, guard: 18, stop: 6 }), A('re_n3', 25, 52, 82, { ...NE, slam: true, reach: 2.6, guard: 90, stop: 7 })],
+      u: [A('re_u1', 7, 23, 36, { ...G3, reach: 2.2, guard: 16, stop: 5 }), A('re_u2', 7, 22, 32, { ...G3, reach: 2.3, stop: 5 }), A('re_u3', 7, 30, 56, { ...UE, reach: 2.4, guard: 30, stop: 7 })],
+      d: [A('re_d1', 7, 24, 34, { ...G3, reach: 2.3, stop: 5 }), A('re_o2', 7, 22, 36, { ...G3, reach: 2.3, stop: 5 }), A('re_d3', 25, 52, 74, { ...DE, reach: 2.6, guard: 70, stop: 7 })],
+      air: [A('re_a1', 5, 20, 30, { stop: 5 }), A('re_a2', 5, 20, 30, { stop: 5 }), A('re_a1', 5, 20, 32, G3), A('re_a4', 13, 36, 64, { ...END, slam: true, guard: 40, stop: 7 })],
     },
     routes: ['Three Strikes', 'Formal Appeal', 'Expulsion'],
     k: { name: ['Cấm!', 'Banned!'], desc: ['', 'A giant seal drops from the ceiling. Get hit and one of your buttons is banned.'], cd: 7, icon: 'BAN' },
@@ -207,11 +199,11 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     quote: ['', 'I will wait until everyone is quiet.'],
     col: '#1f8f6b', dark: '#06291f', rgb: [0.86, 1, 0.92], fx: 'chalk', words: ['WHIP!', 'SMACK!', 'TAK!'], speed: 5.1, hp: 1120, stats: [4, 3, 5, 4],
     moves: {
-      open: [A('lazyKick', 6, 18, 26, { reach: 2.1, smear: 'legR' }), A('thrustQ', 5, 18, 28, { reach: 2.7, smear: 'armR' })],
-      n: [A('atk2', 6, 18, 30, { ...G3, slash: { ...S2, w: 0.2 } }), A('thrustQ', 5, 20, 30, { ...G3, reach: 2.7 }), A('throw', 5, 30, 62, { ...NE, reach: 3 })],
-      u: [A('atk3', 6, 20, 28, { ...G3, slash: { ...SUP, w: 0.2 } }), A('thrustQ', 5, 20, 28, { ...G3, reach: 2.7 }), A('kickUp', 6, 26, 46, { ...UE, slash: { ...SUP, r: 1, w: 0.22 }, smear: 'legR' })],
-      d: [A('sweep', 6, 22, 30, { ...G3, slash: SLOW }), A('atk2', 6, 18, 30, { ...G3, slash: S2 }), A('hamSlamQ', 7, 34, 60, { ...DE, reach: 2.6 })],
-      air: [A('air2', 5, 16, 24, { slash: S2 }), A('airK1', 5, 15, 24, { slash: KR }), A('air1', 5, 16, 26, { ...G3, slash: S1 }), A('air3', 13, 32, 56, { ...END, slam: true, slash: SDN })],
+      open: [A('se_o1', 6, 18, 26, { reach: 2.8 }), A('se_o2', 6, 19, 28, { reach: 2.2 })],
+      n: [A('se_n1', 6, 20, 30, { ...G3, reach: 2.9 }), A('se_n2', 5, 23, 30, { ...G3, reach: 2.3 }), A('se_n3', 6, 32, 62, { ...NE, reach: 2.7 })],
+      u: [A('se_u1', 6, 21, 28, G3), A('se_n1', 6, 20, 28, { ...G3, reach: 2.8 }), A('se_u3', 6, 28, 46, { ...UE, reach: 2.2 })],
+      d: [A('se_d1', 6, 21, 30, { ...G3, reach: 2.4 }), A('se_o2', 6, 18, 30, G3), A('se_d3', 7, 34, 60, { ...DE, reach: 2.8 })],
+      air: [A('se_a1', 5, 16, 24), A('se_a2', 5, 16, 24), A('se_a1', 5, 16, 26, G3), A('se_a4', 13, 34, 56, { ...END, slam: true })],
     },
     routes: ['Lecture', 'Raise Your Hand', 'Sit Down'],
     k: { name: ['Ném phấn', 'Chalk Shot'], desc: ['', 'A sniper throw of chalk. He has never missed in 31 years.'], cd: 4, icon: '✎' },

@@ -12,6 +12,8 @@ import skyUrl from '../assets/sky.jpg?url';
 import dayUrl from '../assets/sky_day.jpg?url';
 import nightUrl from '../assets/sky_night.jpg?url';
 import type { Kind } from './materials';
+import { loadMoves } from './moves';
+import { loadVfx } from './vfx';
 
 export type CastId = 'shino' | 'shibu' | 'fumi' | 'sensei';
 
@@ -119,7 +121,9 @@ let cache: Promise<Assets> | null = null;
 export function loadAssets(onStep?: (done: number, total: number) => void): Promise<Assets> {
   if (cache) return cache;
   cache = (async () => {
+    await loadMoves();
     const gl = new GLTFLoader();
+    await loadVfx(gl);
     gl.setMeshoptDecoder(MeshoptDecoder);
     const urls: Record<CastId, string> = { shino: shinoUrl, shibu: shibuUrl, fumi: fumiUrl, sensei: senseiUrl };
     const ids = Object.keys(urls) as CastId[];

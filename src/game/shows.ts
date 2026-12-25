@@ -29,7 +29,9 @@ export abstract class Show implements Runner {
   protected at(t: number, f: () => void) {
     this.cues.push({ t, f });
   }
-  protected begin() {
+  /** `from` cho phép vào giữa cảnh khi màn mở riêng đã thay phần đầu. */
+  protected begin(from = 0) {
+    this.t = from;
     this.cues.sort((x, y) => x.t - y.t);
     this.fire();
     this.frame();

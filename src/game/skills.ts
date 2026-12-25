@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { L } from '../i18n';
+import { own } from './cast';
 import { ARENA, ROOM } from './classroom';
 import type { Btn, Fight, Unit } from './fight';
 import { INK_BLUE, INK_RED, INK_WHITE, INK_YELLOW, type RGB } from './fx';
 import { makeBall, makeChalk, makeFlask, makeHanko } from './props';
-import { Chain, FinishShow, Opener, freeRig } from './cine';
+import { OPEN } from './acts';
+import { Chain, FinishShow, freeRig } from './cine';
 import { COST } from './fight';
 import type { Show } from './shows';
 import { ULTS } from './ults';
@@ -44,7 +46,7 @@ const pointP: Cast = (f, u, v) => {
   let pts: THREE.Vector3[] = [];
   begin(f, u, v, 0.62, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('point', { fade: 0.02, restart: true });
+      u.c.play('sh_sign', { fade: 0.02, restart: true });
       u.c.setFace('angry');
       snd.glint();
     }
@@ -73,7 +75,7 @@ const tilt30: Cast = (f, u, v) => {
   const { w } = f;
   begin(f, u, v, 0.66, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('cast', { fade: 0.02, restart: true });
+      u.c.play('sh_o2', { fade: 0.02, restart: true });
       u.c.setFace('shout');
       w.snd.glint();
     }
@@ -154,7 +156,7 @@ const inkStroke: Cast = (f, u, v) => {
   const { w } = f;
   begin(f, u, v, 0.74, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('hamSlam', { fade: 0.03, restart: true, speed: 1.5 });
+      u.c.play('fu_d3', { fade: 0.03, restart: true, speed: 0.44 });
       u.c.setFace('shout');
       w.snd.whoosh(0.6);
     }
@@ -335,11 +337,11 @@ const pour: Cast = (f, u, v) => {
   fl.scale.setScalar(1.5);
   begin(f, u, v, 0.6, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('wind', { fade: 0.03, restart: true });
+      u.c.play('ri_sign', { fade: 0.03, restart: true });
       u.c.setFace('joy');
     }
     if (on(t, was, 0.22)) {
-      u.c.play('throw', { fade: 0, restart: true });
+      u.c.play('ri_o2', { fade: 0, restart: true });
       w.snd.whoosh(0.9);
       const from = u.c.bone('haR', V());
       const to = v.c.pos.clone().setY(0.1).add(V(v.kx * 0.1, 0, v.kz * 0.1));
@@ -502,11 +504,11 @@ const citation: Cast = (f, u, v) => {
   const { w } = f;
   begin(f, u, v, 0.56, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('wind', { fade: 0.03, restart: true });
+      u.c.play('re_idle', { fade: 0.03, restart: true });
       u.c.setFace('angry');
     }
     if (on(t, was, 0.24)) {
-      u.c.play('throw', { fade: 0, restart: true });
+      u.c.play('re_point', { fade: 0, restart: true });
       w.snd.paper();
       const m = w.slip;
       const p = u.c.bone('haR', V());
@@ -556,12 +558,12 @@ const chalkShot: Cast = (f, u, v) => {
   m.scale.setScalar(2);
   begin(f, u, v, 0.55, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('wind', { fade: 0.03, restart: true });
+      u.c.play('se_idle', { fade: 0.03, restart: true });
       if (u.a.glasses) u.a.glasses.glint.value = 1;
       w.snd.glint();
     }
     if (on(t, was, 0.24)) {
-      u.c.play('throw', { fade: 0, restart: true });
+      u.c.play('se_n1', { fade: 0, restart: true });
       if (u.a.glasses) u.a.glasses.glint.value = 0;
       w.snd.snipe();
       const p = u.c.bone('haR', V());
@@ -594,7 +596,7 @@ const popQuiz: Cast = (f, u, v) => {
   const { w } = f;
   begin(f, u, v, 0.9, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('cast', { fade: 0.03, restart: true });
+      u.c.play('se_dio', { fade: 0.03, restart: true });
       w.snd.glint();
       w.fx.text(L('KIỂM TRA!', 'POP QUIZ!'), { at: u.c.head(V()).add(V(0, 0.6, 0)), size: 0.42, a: INK_RED[0], b: INK_RED[1], life: 1 });
     }
@@ -620,7 +622,7 @@ export function castUlt(f: Fight, u: Unit, v: Unit) {
   u.od -= COST.ult;
   begin(f, u, v, 0.95, (t, was) => {
     if (on(t, was, 0.01)) {
-      u.c.play('handsign', { fade: 0.02, restart: true });
+      u.c.play(own(u.def.id, 'sign'), { fade: 0.02, restart: true });
       u.c.setFace('shout', true);
       w.snd.glint();
       w.snd.suck(0.3);
@@ -628,14 +630,12 @@ export function castUlt(f: Fight, u: Unit, v: Unit) {
       w.lines(0.9, u.def.rgb, 0.3);
       w.zoom(0.12);
       w.dir.punch(0.1);
-      w.fx.ring(u.c.pos, 2.6, 0.5, u.def.rgb);
-      w.fx.ring(u.c.pos.clone().setY(1.1), 1.8, 0.4, [1, 1, 1], false);
-      if (!f.attract) w.fx.text('SECRET TECHNIQUE!', { at: u.c.head(V()).add(V(0, 0.6, 0)), size: 0.24, a: INK_WHITE[0], b: u.def.rgb, life: 0.6, yaw: 0 });
+      w.sig.ultStart(u, !f.attract);
       u.inv = Math.max(u.inv, 0.3);
     }
     if (on(t, was, 0.22)) {
-      u.c.play(u.def.id === 'sensei' ? 'glide' : 'cdash', { fade: 0.02, restart: true });
-      w.snd.dash();
+      u.c.play(own(u.def.id, 'cdash'), { fade: 0.02, restart: true });
+      w.sig.dashOut(u);
     }
     if (t > 0.22 && !u.hit) {
       const d = f.dist();
@@ -644,7 +644,7 @@ export function castUlt(f: Fight, u: Unit, v: Unit) {
       u.c.pos.x += Math.sin(u.c.yaw) * st;
       u.c.pos.z += Math.cos(u.c.yaw) * st;
       u.c.pos.y += (v.c.pos.y - u.c.pos.y) * 0.25;
-      if (Math.floor(t * 24) !== Math.floor(was * 24)) w.ghosts.spawn(u.a, u.def.rgb, 0.22);
+      if (Math.floor(t * 24) !== Math.floor(was * 24)) w.sig.dashTrail(u);
       if (d < 1.35 && Math.abs(v.c.pos.y - u.c.pos.y) < 2.6) {
         u.hit = true;
         if (v.inv > 0 || ['down', 'up', 'ko', 'thrown'].includes(v.st)) return miss();
@@ -668,7 +668,7 @@ export function castUlt(f: Fight, u: Unit, v: Unit) {
         const lethal = long && f.o.mode !== 'train' && f.predict(v, dmg, u, true) >= v.hp && !(v.mods.has('retake') && !v.revived);
         const U = ULTS[u.def.id];
         const parts: (() => Show)[] = [() => new U(w, u, v, long)];
-        if (long) parts.unshift(() => new Opener(w, u, v));
+        if (long) parts.unshift(() => new OPEN[u.def.id](w, u, v));
         if (lethal) parts.push(() => new FinishShow(f, u, v));
         f.play(new Chain(w, parts), () => {
           f.finish = null;

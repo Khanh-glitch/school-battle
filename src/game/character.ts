@@ -4,6 +4,7 @@ import { kindOf, type CharTemplate } from './assets';
 import { G } from './glsl';
 import { HULLED, hairShadowMaterial, hullMaterial, newCharUniforms, toonMaterial, type Kind, type ToonOpts } from './materials';
 import { CLIPS, type Clip, type ClipName, type Pose } from './poses';
+import { SCALARS, moveOf, moveQuat, moveScalar, type Baked as Move } from './moves';
 import { DEG, angDiff, clamp, ease } from './util';
 
 const BONES: Record<string, string> = {
@@ -74,6 +75,9 @@ export class Character {
   private scale: number;
 
   clip: Clip = CLIPS.stand;
+  /** clip nướng từ Blender; null = clip viết tay trong poses.ts */
+  move: Move | null = null;
+  private limb = false;
   clipName: ClipName = 'stand';
   t = 0;
   speed = 1;
@@ -180,7 +184,9 @@ export class Character {
     }
     for (const k of POSED) this.from[k].copy(this.cur[k]);
     this.fromY = this.hipsY;
-    this.clip = CLIPS[name];
+    this.move = moveOf(name);
+    this.clip = this.move ? CLIPS.stand : ((CLIPS as Record<string, Clip>)[name] ?? CLIPS.stand);
+    if (!this.move) this.unlimb();
     this.clipName = name;
     this.t = 0;
     this.speed = o.speed ?? 1;
@@ -189,7 +195,14 @@ export class Character {
     this.acc = 1;
   }
 
+  private unlimb() {
+    if (!this.limb) return;
+    this.limb = false;
+    for (const n of ['uaR', 'uaL', 'ulR', 'ulL', 'head', 'haR', 'haL', 'ftR', 'ftL']) this.bones[n].scale.set(1, 1, 1);
+  }
+
   get done() {
+    if (this.move) return !this.move.loop && this.t >= (this.move.n - 1) / this.move.fps;
     const k = this.clip.keys;
     return !this.clip.loop && this.t >= k[k.length - 1][0];
   }
@@ -250,7 +263,7 @@ export class Character {
     this.fadeT += dt;
     this.blinkT -= dt;
     if (this.blinkT < -0.12) this.blinkT = 1.6 + ((this.t * 7.31) % 2.6);
-    const step = this.limited ? 1 / (this.clip.fps ?? 12) : 0;
+    const step = this.limited ? 1 / (this.move?.fps ?? this.clip.fps ?? 12) - 1e-4 : 0;
     this.acc += dt;
     if (this.acc < step) return;
     const used = Math.min(this.acc, 0.12);
@@ -268,27 +281,54 @@ export class Character {
   }
 
   private apply(first: boolean) {
-    const { keys, loop } = this.clip;
-    const end = keys[keys.length - 1][0];
-    const fps = this.limited ? this.clip.fps ?? 12 : 120;
-    let t = Math.floor(this.t * fps + 1e-3) / fps;
-    t = loop && end > 0 ? t % end : Math.min(t, end);
-    let i = 0;
-    while (i < keys.length - 2 && t >= keys[i + 1][0]) i++;
-    const a = keys[i];
-    const b = keys[Math.min(i + 1, keys.length - 1)];
-    const span = b[0] - a[0];
-    const k = ease[b[2] ?? 'lin'](span > 0 ? clamp((t - a[0]) / span) : 1);
-    const A = bake(a[1]);
-    const B = bake(b[1]);
     const f = first ? 1 : clamp(this.fadeT / Math.max(this.fadeD, 1e-3));
-    for (const n of POSED) {
-      q1.copy(A.q[n]).slerp(B.q[n], k);
+    const put = (n: string) => {
       if (f < 1) this.cur[n].copy(this.from[n]).slerp(q1, ease.outCubic(f));
       else this.cur[n].copy(q1);
       this.bones[n].quaternion.copy(this.cur[n]);
+    };
+    let mix: (x: 'fl' | 'fr' | 'ptL' | 'ptR' | 'y' | 'gnd' | 'hy') => number;
+    const mv = this.move;
+    if (mv) {
+      const raw = Math.floor(this.t * mv.fps + 1e-3);
+      const fr = mv.loop ? raw % mv.n : Math.min(raw, mv.n - 1);
+      POSED.forEach((n, i) => {
+        moveQuat(mv, fr, i, q1);
+        put(n);
+      });
+      mix = (x) => moveScalar(mv, fr, SCALARS.indexOf(x));
+      const k = (i: number) => moveScalar(mv, fr, i);
+      const B = this.bones;
+      this.limb = true;
+      B.uaR.scale.set(k(7), 1, 1);
+      B.uaL.scale.set(k(8), 1, 1);
+      B.ulR.scale.set(1, k(9), 1);
+      B.ulL.scale.set(1, k(10), 1);
+      B.head.scale.setScalar(k(11));
+      B.haR.scale.setScalar(k(12));
+      B.haL.scale.setScalar(k(13));
+      B.ftR.scale.setScalar(k(14));
+      B.ftL.scale.setScalar(k(15));
+    } else {
+      const { keys, loop } = this.clip;
+      const end = keys[keys.length - 1][0];
+      const fps = this.limited ? this.clip.fps ?? 12 : 120;
+      let t = Math.floor(this.t * fps + 1e-3) / fps;
+      t = loop && end > 0 ? t % end : Math.min(t, end);
+      let i = 0;
+      while (i < keys.length - 2 && t >= keys[i + 1][0]) i++;
+      const a = keys[i];
+      const b = keys[Math.min(i + 1, keys.length - 1)];
+      const span = b[0] - a[0];
+      const k = ease[b[2] ?? 'lin'](span > 0 ? clamp((t - a[0]) / span) : 1);
+      const A = bake(a[1]);
+      const B = bake(b[1]);
+      for (const n of POSED) {
+        q1.copy(A.q[n]).slerp(B.q[n], k);
+        put(n);
+      }
+      mix = (x) => A[x] + (B[x] - A[x]) * k;
     }
-    const mix = (x: 'fl' | 'fr' | 'ptL' | 'ptR' | 'y' | 'gnd' | 'hy') => A[x] + (B[x] - A[x]) * k;
     this.curl(1, mix('fl'), mix('ptL'));
     this.curl(-1, mix('fr'), mix('ptR'));
     // Tự đặt chân: hạ hoặc nâng hông sao cho bàn chân thấp nhất chạm sàn.

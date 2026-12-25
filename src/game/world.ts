@@ -10,6 +10,7 @@ import { Domains } from './domains';
 import { Fx } from './fx';
 import { Ghosts } from './ghosts';
 import { Stage } from './stage';
+import { Sig } from './sig';
 import { G } from './glsl';
 import { Pipeline } from './pipeline';
 import { makeBall, makeBubble, makeBucket, makeChalk, makeCompass, makeMom, makeRedPen, makeSchool, makeSlip, makeSlipper, type Mom } from './props';
@@ -67,7 +68,10 @@ export class World {
   runner: Runner | null = null;
   readonly domains: Domains;
   readonly ghosts = new Ghosts();
+  /** đạo cụ của các màn ultimate, dọn sạch khi thoát trận */
+  readonly cine = new THREE.Group();
   readonly stage: Stage;
+  readonly sig: Sig;
   now = 0;
   private acc = 0;
   stop = 0;
@@ -90,9 +94,10 @@ export class World {
     this.scene.add(this.room.group, this.fx.group);
     this.teacher = this.actor('sensei', 2);
     this.teacher.weapon!.visible = false;
-    this.scene.add(this.compass, this.pen, this.chalk, this.bubble.mesh, this.ghosts.group);
+    this.scene.add(this.cine, this.compass, this.pen, this.chalk, this.bubble.mesh, this.ghosts.group);
     this.domains = new Domains(this);
     this.stage = new Stage(this);
+    this.sig = new Sig(this);
     this.setMood('dusk');
     this.reset();
   }
@@ -191,6 +196,7 @@ export class World {
   /* ---------- dàn cảnh ---------- */
 
   reset() {
+    this.cine.clear();
     this.setProofStage(false);
     this.domains.set(null);
     this.ghosts.clear();
@@ -260,6 +266,8 @@ export class World {
     p.uFlashS.value.w = 0;
     p.uParaffin.value = 1;
     p.uManga.value = 0;
+    p.uStyle.value = p.uStyleK.value = p.uSlice.value = p.uGlitch.value = 0;
+    this.glitchT = 0;
     p.uVig.value = 0.42;
     p.uCtr.value.set(0.5, 0.5);
     this.dir.shiftX = this.dir.shiftY = 0;
@@ -303,6 +311,18 @@ export class World {
     this.pipe.p.uLines.value = a;
     this.pipe.p.uLinesC.value.set(...col);
     this.pipe.p.uLinesIn.value = inner;
+  }
+  /** Đổi cả ngôn ngữ hình ảnh của khung hình: mỗi tướng một kiểu. */
+  style(k: 0 | 'sumi' | 'pop' | 'stop' | 'court' | 'acid', amt = 1, accent?: [number, number, number]) {
+    const p = this.pipe.p;
+    p.uStyle.value = k === 0 ? 0 : { sumi: 1, pop: 2, stop: 3, court: 4, acid: 5 }[k];
+    p.uStyleK.value = amt;
+    if (accent) p.uAccent.value.set(...accent);
+  }
+  private glitchT = 0;
+  glitch(a: number, t = 0.2) {
+    this.pipe.p.uGlitch.value = this.safe ? a * 0.3 : a;
+    this.glitchT = t;
   }
   zoom(a: number) {
     this.pipe.p.uZoom.value = a;
@@ -383,6 +403,7 @@ export class World {
       p.uLines.value = damp(p.uLines.value, 0, 9, dt);
       if (p.uLines.value < 0.03) p.uLines.value = 0;
     }
+    if (this.glitchT > 0 && (this.glitchT -= dt) <= 0) p.uGlitch.value = 0;
     p.uZoom.value = damp(p.uZoom.value, 0, 8, dt);
     p.uSplit.value = damp(p.uSplit.value, 0, 10, dt);
     p.uFlashS.value.w = damp(p.uFlashS.value.w, 0, 13, dt);

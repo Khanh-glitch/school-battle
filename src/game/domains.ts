@@ -102,6 +102,12 @@ export class Domains {
     w.scene.add(this.group);
   }
 
+  /** Màn có máy quay lượn quanh thì cất đạo cụ bay để không che ống kính. */
+  props(on: boolean) {
+    this.showProps = on;
+  }
+  private showProps = true;
+
   private build(id: DomainId) {
     const g = new THREE.Group();
     const place = (o: THREE.Object3D, i: number, n: number, r: number, y: number) => {
@@ -236,6 +242,7 @@ export class Domains {
     const zoom = Math.min(1, 0.6 + cam.fov / 230);
     p.uDomT.value.set(Math.sin(yaw) * 0.09, dir.y * 0.45 + 0.03, zoom, 0);
     const g = this.sets.get(this.current)!;
+    g.visible = this.showProps;
     for (const o of g.children) {
       const u = o.userData as { y: number; spin: number; phase: number };
       o.position.y = u.y + Math.sin(this.t * 0.9 + u.phase) * 0.18;

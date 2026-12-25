@@ -25,3 +25,7 @@ Thumbs.db
 *.zip
 /Battle-of-Student-Fusion.html
 /School-Battle.html
+
+# Blender temporary files
+__pycache__/
+*.blend1

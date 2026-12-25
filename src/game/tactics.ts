@@ -36,7 +36,7 @@ export function castTilt(f: Fight, u: Unit, v: Unit) {
     const to = V(clamp(v.c.pos.x + d.x * 1.15, -ARENA.x + 0.4, ARENA.x - 0.4), 0, clamp(v.c.pos.z + d.z * 1.15, ARENA.z0 + 0.4, ARENA.z1 - 0.4));
     run(u, 0.52, (t, was) => {
       if (on(t, was, 0.01)) {
-        u.c.play('point', { fade: 0.02, restart: true });
+        u.c.play('sh_sign', { fade: 0.02, restart: true });
         snd.scratch();
         const from = u.c.pos.clone().setY(0);
         fx.chalkPath([from, to], { dur: 0.12, life: 0.8, w: 0.05, col: [0.75, 0.88, 1] });
@@ -50,7 +50,7 @@ export function castTilt(f: Fight, u: Unit, v: Unit) {
         u.inv = Math.max(u.inv, 0.18);
         snd.dash();
         fx.flare(u.c.head(V()), 0.4, [0.7, 0.85, 1]);
-        u.c.play('atk2', { fade: 0, restart: true });
+        u.c.play('sh_o1', { fade: 0, restart: true });
       }
       if (on(t, was, 0.25)) f.strike(u, v, hit({ dmg: 46, stun: 34, slash: { from: 2, arc: -3.3, roll: 0.2 }, reach: 2.3 }));
     });
@@ -60,9 +60,9 @@ export function castTilt(f: Fight, u: Unit, v: Unit) {
     k.add(new THREE.IcosahedronGeometry(0.14, 1), [0.12, 0.07, 0.2]);
     drop.add(propMesh(k.build(), 2.4));
     run(u, 0.5, (t, was) => {
-      if (on(t, was, 0.01)) u.c.play('wind', { fade: 0.02, restart: true, speed: 2 });
+      if (on(t, was, 0.01)) u.c.play('fu_sign', { fade: 0.02, restart: true });
       if (on(t, was, 0.14)) {
-        u.c.play('throw', { fade: 0, restart: true, speed: 1.6 });
+        u.c.play('fu_o2', { fade: 0, restart: true });
         snd.brush();
         const from = u.c.bone('haR', V());
         const to = v.c.pos.clone().setY(0.05);
@@ -112,7 +112,7 @@ export function castTilt(f: Fight, u: Unit, v: Unit) {
   } else if (u.def.id === 'rin') {
     run(u, 0.66, (t, was) => {
       if (on(t, was, 0.01)) {
-        u.c.play('cast', { fade: 0.03, restart: true });
+        u.c.play('ri_n2', { fade: 0.03, restart: true, speed: 0.5 });
         u.c.setFace('joy');
         snd.fizz();
       }
@@ -163,7 +163,7 @@ export function castTilt(f: Fight, u: Unit, v: Unit) {
   } else {
     run(u, 0.46, (t, was) => {
       if (on(t, was, 0.01)) {
-        u.c.play('thrustQ', { fade: 0.02, restart: true });
+        u.c.play('se_o1', { fade: 0.02, restart: true });
         u.counterT = 0.13;
         if (u.a.glasses) u.a.glasses.glint.value = 1;
         snd.glint();

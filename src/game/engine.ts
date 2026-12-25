@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { loadAssets } from './assets';
-import { IDLE, ROSTER, type Actor, type FighterId } from './cast';
+import { IDLE, ROSTER, WIN, own, type Actor, type FighterId } from './cast';
 import type { MoodId } from './classroom';
 import { Fight, type FightOpts, type HudState } from './fight';
+import { FIGHTERS } from './fighters';
 import { G } from './glsl';
 import { Input } from './input';
 import type { ClipName } from './poses';
@@ -10,7 +11,6 @@ import { ResultShow, V } from './shows';
 import { TAU, clamp, damp, lerp, rng } from './util';
 import { World, type Banner, type Runner } from './world';
 
-const WIN: Record<FighterId, ClipName> = { shino: 'shoulder', fumi: 'read', shibu: 'cheer', rin: 'laugh', rei: 'fold', sensei: 'gLazy' };
 
 /** Màn chọn nhân vật: hai người đứng trên bục giảng, đổi người là một cú khói. */
 class SelectScene implements Runner {
@@ -67,6 +67,11 @@ class SelectScene implements Runner {
 export interface LabState { outline: boolean; normals: boolean; hatch: boolean; limited: boolean; grey: boolean; ink: boolean; close: boolean; who: FighterId }
 export const LAB_DEFAULT: LabState = { outline: true, normals: true, hatch: true, limited: true, grey: false, ink: false, close: true, who: 'shino' };
 
+const moveSeq = (id: FighterId): [ClipName, number][] => {
+  const m = FIGHTERS[id].moves;
+  return [...m.open, ...m.n].map((a) => [a.clip, Math.max(0.42, a.rec / 60)]);
+};
+
 /** Phòng kỹ thuật: bật tắt từng lớp dựng hình để tự soi. */
 class LabScene implements Runner {
   smooth = 0;
@@ -100,7 +105,7 @@ class LabScene implements Runner {
       this.a = this.take();
     }
     const c = this.a.c;
-    const seq: [ClipName, number][] = [[IDLE[s.who], 1.3], ['atk1', 0.4], ['atk2', 0.4], ['atk4', 0.8], ['kick1', 0.5], [IDLE[s.who], 0.8], ['run', 1.2]];
+    const seq: [ClipName, number][] = [[IDLE[s.who], 1.3], ...moveSeq(s.who), [IDLE[s.who], 0.8], [own(s.who, 'run'), 1.4]];
     this.n += dt;
     let i = 0;
     let acc = 0;
@@ -110,7 +115,7 @@ class LabScene implements Runner {
     if (want !== this.i) {
       this.i = want;
       c.play(s.close ? 'stand' : seq[i][0], { fade: 0.08, restart: true });
-      c.setFace(s.close ? 'calm' : seq[i][0].startsWith('atk') ? 'shout' : 'angry');
+      c.setFace(s.close ? 'calm' : i > 0 && i < 6 ? 'shout' : 'angry');
     }
     this.yaw += this.vel * real;
     this.vel = damp(this.vel, 0, 5, real);
