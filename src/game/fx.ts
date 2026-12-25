@@ -51,7 +51,7 @@ void main(){
   gl_FragColor=vec4(c,1.); gAux=vec4(0.,0.,vZ,1.);
 }`.replace('sstepE(vS.x)', 'clamp((vS.x-.42)/.58,0.,1.)*1.02');
 
-interface Puff { p: THREE.Vector3; v: THREE.Vector3; s: number; life: number; t: number }
+interface Puff { p: THREE.Vector3; v: THREE.Vector3; s: number; life: number; t: number; seed: number; tone: number; col: THREE.Vector3 }
 interface Bit { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; s: THREE.Vector3; life: number; t: number }
 
 interface Live { obj: THREE.Object3D; t: number; life: number; tick: (k: number, t: number) => void; end?: () => void }
@@ -118,9 +118,9 @@ export class Fx {
     this.smokeA = new THREE.InstancedMesh(g, mk(false), this.smokeN);
     this.smokeB = new THREE.InstancedMesh(g, mk(true), this.smokeN);
     this.smokeB.instanceMatrix = this.smokeA.instanceMatrix;
+    this.smokeA.count = this.smokeB.count = 0;
     for (let i = 0; i < this.smokeN; i++) {
-      this.puffs.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), s: 0, life: 1, t: 9 });
-      this.smokeA.setMatrixAt(i, HIDE);
+      this.puffs.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), s: 0, life: 1, t: 9, seed: 0, tone: 0, col: new THREE.Vector3(1, 1, 1) });
     }
 
     const bit = (): Bit => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), life: 1, t: 9 });
@@ -172,8 +172,9 @@ export class Fx {
       p.s = size * rng.range(0.65, 1.35);
       p.life = life * rng.range(0.75, 1.25);
       p.t = 0;
-      this.smokeS.setXYZW(this.si, 0, rng.next(), tone, 0);
-      this.smokeC.setXYZ(this.si, col[0], col[1], col[2]);
+      p.seed = rng.next();
+      p.tone = tone;
+      p.col.set(...col);
       this.si = (this.si + 1) % this.smokeN;
     }
     this.acc = 1;
@@ -766,21 +767,26 @@ export class Fx {
     if (this.acc < 1 / 24) return;
     this.acc = 0;
     // Khói vẽ theo nhịp 12 hình/giây nên nở ra từng nấc như phim vẽ tay.
-    this.puffs.forEach((p, i) => {
-      if (p.t >= p.life) {
-        this.smokeA.setMatrixAt(i, HIDE);
-        return;
-      }
+    // Keep the logical ring and its draw order; pack only living puffs into the
+    // two GPU batches. A zero-scale puff still ran the full outline/noise shader.
+    let n = 0;
+    for (const p of this.puffs) {
+      if (p.t >= p.life) continue;
       const t = Math.floor(p.t * 12) / 12;
       const k = t / p.life;
       const s = p.s * (0.45 + 0.75 * ease.outExpo(clamp(t / 0.3)) + 0.25 * k);
       m4.compose(p.p, q4.identity(), sc.set(s, s * 0.92, s));
-      this.smokeA.setMatrixAt(i, m4);
-      this.smokeS.setX(i, k);
-    });
-    this.smokeA.instanceMatrix.needsUpdate = true;
-    this.smokeC.needsUpdate = true;
-    this.smokeS.needsUpdate = true;
+      this.smokeA.setMatrixAt(n, m4);
+      this.smokeS.setXYZW(n, k, p.seed, p.tone, 0);
+      this.smokeC.setXYZ(n, p.col.x, p.col.y, p.col.z);
+      n++;
+    }
+    this.smokeA.count = this.smokeB.count = n;
+    if (n) {
+      this.smokeA.instanceMatrix.needsUpdate = true;
+      this.smokeC.needsUpdate = true;
+      this.smokeS.needsUpdate = true;
+    }
     this.cubes.forEach((b, i) => {
       if (b.t >= b.life) return this.cubeM.setMatrixAt(i, HIDE);
       const k = clamp((b.life - b.t) / 0.2);

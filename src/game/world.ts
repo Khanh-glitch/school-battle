@@ -509,6 +509,7 @@ export class World {
     this.dir.cam.position.set(0, 3, 9);
     this.dir.cam.lookAt(0, 1, 0);
     this.dir.cam.updateMatrixWorld();
+    fx.update(0); // Publish the two warm-up puffs without advancing simulation.
     this.pipe.render(this.scene, this.dir.cam);
     show.forEach((o) => (o.visible = false));
     this.domains.set(null);
