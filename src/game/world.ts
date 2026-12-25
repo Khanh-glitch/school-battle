@@ -426,6 +426,7 @@ export class World {
 
   render() {
     this.room.cull(this.dir.cam.position);
+    this.room.fur.prepareForCamera(this.dir.cam);
     this.pipe.render(this.scene, this.dir.cam);
   }
 
@@ -510,6 +511,7 @@ export class World {
     this.dir.cam.lookAt(0, 1, 0);
     this.dir.cam.updateMatrixWorld();
     fx.update(0); // Publish the two warm-up puffs without advancing simulation.
+    this.room.fur.prepareForCamera(this.dir.cam);
     this.pipe.render(this.scene, this.dir.cam);
     show.forEach((o) => (o.visible = false));
     this.domains.set(null);

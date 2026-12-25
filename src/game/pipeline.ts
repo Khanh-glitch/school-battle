@@ -12,6 +12,11 @@ void main(){
   gl_FragColor=vec4(s/w,1.);
 }`;
 
+// All of these are exactly zero during an ordinary frame. Compile a second
+// program without their unreachable branches to reduce fragment register
+// pressure. Any nonzero value selects the original, full cinematic program.
+const ORDINARY_POST = ['uSlice', 'uGlitch', 'uDom', 'uBg', 'uManga', 'uStyle', 'uStyleK', 'uSolar', 'uLid', 'uBoard', 'uInk'] as const;
+
 const POST_FRAG = /* glsl */ `
 ${GLSL_COMMON}
 uniform sampler2D tCol; uniform sampler2D tAux; uniform sampler2D tBloom;
@@ -22,6 +27,9 @@ uniform vec2 uCtr; uniform vec3 uBgA; uniform vec3 uBgB; uniform vec3 uLinesC;
 uniform float uDom; uniform sampler2D tDom; uniform vec4 uDomT; uniform float uManga; uniform vec3 uMangaC;
 uniform float uStyle; uniform float uStyleK; uniform float uSlice; uniform float uGlitch; uniform vec3 uAccent;
 varying vec2 vUv;
+#ifdef ORDINARY
+${ORDINARY_POST.map(name => '#define '+name+' 0.0').join('\n')}
+#endif
 float radial(vec2 uv,float n,float inner,float seed){
   vec2 d=(uv-uCtr)*vec2(uRes.x/uRes.y,1.); float a=atan(d.y,d.x)/6.2831853+.5; float r=length(d);
   float k=floor(a*n); float f=fract(a*n)-.5; float rnd=h11(k+seed*17.3);
@@ -188,6 +196,7 @@ export class Pipeline {
   private qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private blur: THREE.ShaderMaterial;
   private post: THREE.ShaderMaterial;
+  private postFast: THREE.ShaderMaterial;
   shadowsOn = true;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -195,7 +204,7 @@ export class Pipeline {
     this.r.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.r.autoClear = false;
     this.r.setClearColor(0x000000, 0);
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { count: 2, samples: 4, stencilBuffer: true, depthBuffer: true, generateMipmaps: false });
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { count: 2, samples: 4, stencilBuffer: true, depthBuffer: true, resolveDepthBuffer: false, resolveStencilBuffer: false, generateMipmaps: false });
     this.rt.textures[1].type = THREE.HalfFloatType;
     this.rt.textures[1].minFilter = this.rt.textures[1].magFilter = THREE.NearestFilter;
     this.b1 = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
@@ -215,9 +224,18 @@ export class Pipeline {
       vertexShader: QUAD_VERT, fragmentShader: POST_FRAG, depthTest: false, depthWrite: false,
       uniforms: { ...G, ...this.p, tCol: { value: this.rt.textures[0] }, tAux: { value: this.rt.textures[1] }, tBloom: { value: this.b2.texture } },
     });
+    this.postFast = new THREE.ShaderMaterial({
+      vertexShader: QUAD_VERT, fragmentShader: POST_FRAG, defines: { ORDINARY: '1' },
+      depthTest: false, depthWrite: false, uniforms: this.post.uniforms,
+    });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.post);
     this.quad.frustumCulled = false;
     this.qs.add(this.quad);
+    // Link both programs while loading, including the cinematic fallback.
+    this.r.compile(this.qs, this.qc);
+    this.quad.material = this.postFast;
+    this.r.compile(this.qs, this.qc);
+    this.quad.material = this.post;
   }
 
   /** Gọi lại mỗi khi hướng nắng đổi theo tiết học. */
@@ -276,16 +294,26 @@ export class Pipeline {
 
   render(scene: THREE.Scene, cam: THREE.Camera) {
     const r = this.r;
-    if (this.shadowsOn) {
-      r.setRenderTarget(this.shadow);
+    // Shadow and beauty use exactly the same world transforms. Neither pass
+    // changes the scene graph, so update it once, not once per camera.
+    const auto = scene.matrixWorldAutoUpdate;
+    if (auto) scene.updateMatrixWorld();
+    scene.matrixWorldAutoUpdate = false;
+    try {
+      if (this.shadowsOn) {
+        r.setRenderTarget(this.shadow);
+        r.clear();
+        scene.overrideMaterial = this.depthMat;
+        r.render(scene, this.sunCam);
+        scene.overrideMaterial = null;
+      }
+      r.setRenderTarget(this.rt);
       r.clear();
-      scene.overrideMaterial = this.depthMat;
-      r.render(scene, this.sunCam);
+      r.render(scene, cam);
+    } finally {
       scene.overrideMaterial = null;
+      scene.matrixWorldAutoUpdate = auto;
     }
-    r.setRenderTarget(this.rt);
-    r.clear();
-    r.render(scene, cam);
     this.pass(this.blur, this.b1, () => {
       this.blur.uniforms.tIn.value = this.rt.textures[0];
       this.blur.uniforms.uDir.value.set(5 / G.uRes.value.x, 0);
@@ -296,7 +324,8 @@ export class Pipeline {
       this.blur.uniforms.uDir.value.set(0, 5 / G.uRes.value.y);
       this.blur.uniforms.uCut.value = 0;
     });
-    this.pass(this.post, this.target);
+    const ordinary = ORDINARY_POST.every(name => this.post.uniforms[name].value === 0);
+    this.pass(ordinary ? this.postFast : this.post, this.target);
   }
 
   private pass(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null, set?: () => void) {
@@ -308,6 +337,7 @@ export class Pipeline {
 
   dispose() {
     [this.rt, this.b1, this.b2, this.shadow].forEach((t) => t.dispose());
+    this.postFast.dispose();
     this.r.dispose();
   }
 }

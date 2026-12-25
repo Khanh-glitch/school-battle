@@ -90,6 +90,14 @@ export class Furniture {
   private desk: THREE.InstancedMesh;
   private chair: THREE.InstancedMesh;
   private mobMesh: THREE.InstancedMesh[] = [];
+  // Each batch has a full instance list for the shadow camera, and a packed
+  // list for the image camera. Both use the very same geometry and materials.
+  private shadowBatches = new Map<THREE.InstancedMesh, THREE.InstancedMesh>();
+  private changed = new Set<THREE.InstancedMesh>();
+  private cameraVolume = new THREE.Frustum();
+  private viewProjection = new THREE.Matrix4();
+  private worldInstance = new THREE.Matrix4();
+  private bound = new THREE.Sphere();
   private items: Item[] = [];
   private hop = new Float32Array(30);
   private hopV = new Float32Array(30);
@@ -126,9 +134,7 @@ export class Furniture {
       this.items.push({ p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), live: false, from: new THREE.Vector3(), fq: new THREE.Quaternion(), k: 1 });
     }
     for (const m of [this.desk, this.chair]) {
-      m.frustumCulled = false;
-      m.layers.enable(1);
-      this.group.add(m);
+      this.addBatch(m);
     }
     this.snap('rows', true);
   }
@@ -139,15 +145,68 @@ export class Furniture {
       const ids = this.mobs.filter((_, i) => i % geos.length === gi);
       const im = new THREE.InstancedMesh(g, mat, ids.length);
       im.userData.ids = ids;
-      im.frustumCulled = false;
-      im.layers.enable(1);
-      this.group.add(im);
+      this.addBatch(im);
       this.mobMesh.push(im);
     });
     this.write();
   }
   showMobs(on: boolean) {
-    this.mobMesh.forEach((m) => (m.visible = on));
+    for (const m of this.mobMesh) {
+      m.visible = on;
+      this.shadowBatches.get(m)!.visible = on;
+    }
+  }
+
+  private addBatch(mesh: THREE.InstancedMesh) {
+    mesh.geometry.computeBoundingSphere();
+    mesh.frustumCulled = false;
+    mesh.layers.set(0);
+    const shadow = new THREE.InstancedMesh(mesh.geometry, mesh.material, mesh.count);
+    shadow.frustumCulled = false;
+    shadow.layers.set(1);
+    this.shadowBatches.set(mesh, shadow);
+    this.group.add(mesh, shadow);
+  }
+
+  /** Conservative frustum rejection, not LOD: never reject an instance
+   * that can reach the image. Include the student shader's .02m Z and
+   * .01m Y bob. Shadow instances and simulation are always complete. */
+  prepareForCamera(cam: THREE.Camera) {
+    if (!this.group.visible || !this.group.parent?.visible) return;
+    cam.updateMatrixWorld();
+    this.group.updateWorldMatrix(true, false);
+    this.viewProjection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.cameraVolume.setFromProjectionMatrix(this.viewProjection);
+    for (const [mesh, shadow] of this.shadowBatches) {
+      if (!mesh.visible) continue;
+      shadow.updateWorldMatrix(false, false);
+      const src = shadow.instanceMatrix.array, dst = mesh.instanceMatrix.array;
+      let n = 0, dirty = false;
+      for (let i = 0; i < shadow.count; i++) {
+        this.m.fromArray(src, i * 16);
+        this.worldInstance.multiplyMatrices(shadow.matrixWorld, this.m);
+        this.bound.copy(mesh.geometry.boundingSphere!);
+        this.bound.radius += 0.05;
+        this.bound.applyMatrix4(this.worldInstance);
+        if (!this.cameraVolume.intersectsSphere(this.bound)) continue;
+        for (let k = 0; k < 16; k++) {
+          const v = src[i * 16 + k], at = n * 16 + k;
+          if (!Object.is(dst[at], v)) { dst[at] = v; dirty = true; }
+        }
+        n++;
+      }
+      mesh.count = n;
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private writeMatrix(mesh: THREE.InstancedMesh, i: number) {
+    const full = this.shadowBatches.get(mesh)!;
+    const a = full.instanceMatrix.array;
+    for (let k = 0; k < 16; k++) {
+      const v = Math.fround(this.m.elements[k]), at = 16 * i + k;
+      if (!Object.is(v, a[at])) { a[at] = v; this.changed.add(full); }
+    }
   }
 
   private target(i: number, out: THREE.Vector3, q: THREE.Quaternion) {
@@ -288,20 +347,19 @@ export class Furniture {
       this.tp.copy(it.p);
       this.tp.y += this.hop[id];
       this.m.compose(this.tp, it.q, this.one);
-      (i < this.n ? this.desk : this.chair).setMatrixAt(id, this.m);
+      this.writeMatrix(i < this.n ? this.desk : this.chair, id);
     }
-    this.desk.instanceMatrix.needsUpdate = true;
-    this.chair.instanceMatrix.needsUpdate = true;
     for (const im of this.mobMesh) {
       (im.userData.ids as number[]).forEach((id, j) => {
         const it = this.items[id + this.n];
         this.tp.copy(it.p);
         this.tp.y += this.hop[id] * 1.25;
         this.m.compose(this.tp, it.q, this.one);
-        im.setMatrixAt(j, this.m);
+        this.writeMatrix(im, j);
       });
-      im.instanceMatrix.needsUpdate = true;
     }
+    for (const m of this.changed) m.instanceMatrix.needsUpdate = true;
+    this.changed.clear();
   }
 }
 

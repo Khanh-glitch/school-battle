@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { shareSkinPalettes } from './skinning';
 import type { Actor } from './cast';
 import type { RGB } from './fx';
 import { G, GLSL_COMMON } from './glsl';
@@ -50,6 +51,7 @@ export class Ghosts {
 
   private make(a: Actor): Ghost {
     const model = SkeletonUtils.clone(a.c.model);
+    shareSkinPalettes(model);
     const mat = ghostMaterial();
     const hide: THREE.Object3D[] = [];
     model.traverse((n) => {

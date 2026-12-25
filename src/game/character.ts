@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { shareSkinPalettes } from './skinning';
 import { kindOf, type CharTemplate } from './assets';
 import { G } from './glsl';
 import { HULLED, hairShadowMaterial, hullMaterial, newCharUniforms, toonMaterial, type Kind, type ToonOpts } from './materials';
@@ -102,6 +103,7 @@ export class Character {
   constructor(t: CharTemplate, o: CharOpts = {}) {
     this.scale = o.scale ?? 1;
     this.model = SkeletonUtils.clone(t.scene) as THREE.Group;
+    shareSkinPalettes(this.model);
     this.model.rotation.y = Math.PI; // VRM 0.x nhìn về -Z; quy ước game: tiến = +Z
     this.model.scale.setScalar(this.scale);
     this.root.add(this.model);
